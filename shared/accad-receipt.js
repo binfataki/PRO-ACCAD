@@ -43,17 +43,20 @@
   function render(r, options) {
     var o = Object.assign({}, DEFAULTS, options || {});
     var f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure });
-    var qr = Qr.build(payloadOf(r), { ecc: o.qrEcc, maxDots: o.qrMaxDots });
+    var hasQr = Boolean(r.signature && String(r.signature).trim());
+    var qr = hasQr ? Qr.build(payloadOf(r), { ecc: o.qrEcc, maxDots: o.qrMaxDots }) : null;
     var siteLabel = Core.SITES[r.site] || r.site;
     var rows = '' +
       row('Reçu N°', breakable(f.R), 'recu-fort') +
       row('ID déc', breakable(f.D)) +
       row('N° E', breakable(r.numeroE)) +
+      row('Catégorie', esc(r.categorie || '')) +
+      (r.description && String(r.description).trim() ? row('Description', breakable(String(r.description).trim())) : '') +
       row('Montant', esc(f.M) + ' USD', 'recu-fort') +
       row('Agence', esc(r.agence)) +
       (r.plaque && String(r.plaque).trim() ? row('Plaque', breakable(String(r.plaque).trim())) : '') +
       row('Agent', esc(r.agent)) +
-      row('Date', esc(Core.displayTimestamp(f.T))) +
+      row('Date', esc(Core.displayDateTime(f.T))) +
       row('Site', esc(siteLabel));
 
     return '<article class="recu" aria-label="Reçu de contribution">' +
@@ -65,7 +68,9 @@
       '</header>' +
       '<h1 class="recu-titre">REÇU DE CONTRIBUTION</h1>' +
       '<dl class="recu-corps">' + rows + '</dl>' +
-      '<div class="recu-qr" style="--qr-mm:' + qr.mm + '">' + qr.svg + '</div>' +
+      (hasQr ? '<div class="recu-qr" style="--qr-mm:' + qr.mm + '">' + qr.svg + '</div>' : '<div class="recu-partiel">PAIEMENT PARTIEL<br><small>' + (r.reste ? 'Reste à payer : ' + esc(r.reste) + ' USD' : 'Reste à payer : tarif non défini') + '</small><br><small>QR sur le reçu final</small></div>') +
+      '<p class="recu-check">À vérifier avec l’application ACCAD</p>' +
+      '<div class="recu-cut-space" aria-hidden="true"></div>' +
     '</article>';
   }
 
@@ -78,7 +83,7 @@
     }).join('');
     var logo = base ? new URL(o.logoUrl, base).href : o.logoUrl;
     return '<!doctype html><html lang="fr"><head><meta charset="utf-8">' +
-      '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Reçu ' + esc(r.numero) + '</title>' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1"><title></title>' +
       links + '</head><body class="recu-page">' + render(r, Object.assign({}, o, { logoUrl: logo })) + '</body></html>';
   }
 
@@ -103,7 +108,7 @@
     return new Promise(function (resolve, reject) {
       var frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
-      frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;visibility:visible;opacity:1';
       var cleaned = false;
       function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
       frame.onload = function () {

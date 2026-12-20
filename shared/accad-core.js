@@ -55,6 +55,16 @@
            t.substr(9, 2) + ':' + t.substr(11, 2) + ':' + t.substr(13, 2);
   }
 
+  /** "20261220T143205" -> "20/12/2026" pour l'affichage du reçu. */
+  function displayDate(t) {
+    if (!RE_T.test(t)) return '';
+    return t.substr(6, 2) + '/' + t.substr(4, 2) + '/' + t.substr(0, 4);
+  }
+  function displayDateTime(t) {
+    if (!RE_T.test(t)) return '';
+    return displayDate(t) + ' ' + t.substr(9, 2) + ':' + t.substr(11, 2);
+  }
+
   /** Valide et normalise les 4 champs signés. Lève une Error avec un code. */
   function normalizeFields(f) {
     var out = {
@@ -146,7 +156,7 @@
 
   return {
     VERSION: VERSION, SITES: SITES, UTC_OFFSET_MINUTES: UTC_OFFSET_MINUTES,
-    formatAmount: formatAmount, formatTimestamp: formatTimestamp, displayTimestamp: displayTimestamp,
+    formatAmount: formatAmount, formatTimestamp: formatTimestamp, displayTimestamp: displayTimestamp, displayDate: displayDate, displayDateTime: displayDateTime,
     normalizeFields: normalizeFields, canonical: canonical, base32: base32,
     computeSignature: computeSignature, buildPayload: buildPayload, parsePayload: parsePayload,
     safeEqual: safeEqual, diffFields: diffFields

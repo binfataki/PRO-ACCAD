@@ -1,2 +1,2 @@
-const CACHE='accad-trace-pro-verification-v2';self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./app.js','../shared/config.js','../shared/api.js','../shared/app.js','../shared/styles.css','../assets/logo.png']))));self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request))));
-const SCANNER_ASSETS=['../shared/vendor/jsQR.js','../shared/accad-scanner.js','../shared/verification-scanner-bridge.js'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SCANNER_ASSETS))));
+/* Généré par tools/build-pages.js */
+importScripts('../shared/sw-core.js');

@@ -63,6 +63,10 @@
   border-top: calc(var(--u) * .35) solid #000;
 }
 .recu-qr-svg { display: block; width: calc(var(--u) * var(--qr-mm)); height: calc(var(--u) * var(--qr-mm)); background: #fff; }
+.recu-partiel { margin: calc(var(--u) * 2.5) 0 0; padding: calc(var(--u) * 2) 0; border-top: calc(var(--u) * .35) solid #000; border-bottom: calc(var(--u) * .35) solid #000; font-size: calc(var(--u) * 2.8); }
+.recu-partiel small { font-size: calc(var(--u) * 2.1); font-weight: 400; }
+.recu-check { margin: calc(var(--u) * 1.2) 0 0 !important; font-size: calc(var(--u) * 2.1); font-weight: 700; }
+.recu-cut-space { height: calc(var(--u) * 5); }
 
 /* Aperçu écran uniquement */
 @media screen {

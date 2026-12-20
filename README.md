@@ -1,17 +1,20 @@
-# ACCAD TRACE PRO — PWA
+# ACCAD TRACE PRO — applications (GitHub Pages)
 
-Dossier prêt pour GitHub Pages.
+Sept espaces installables, un seul hébergement :
+
+| Dossier | Usage |
+|---|---|
+| `paiement-amicongo`, `paiement-jokas`, `paiement-hors-entrepot`, `paiement-guichet` | encaissement, reçu 58 mm, historique, contrôle interne, dépôt de caisse |
+| `verification-kasindi`, `verification-cinq` | vérification officielle des reçus (scan QR ou numéro) |
+| `dashboard` | supervision et administration (comptes ADM uniquement) |
 
 ## Publication
+Importer le contenu de ce dossier à la racine du dépôt → Settings → Pages → branche `main`, dossier `/ (root)`.
 
-1. Importer tout le contenu de ce dossier à la racine d’un dépôt GitHub.
-2. Dans **Settings → Pages**, choisir **Deploy from a branch**, branche `main`, dossier `/ (root)`.
-3. Ouvrir l’URL GitHub Pages du dépôt.
-
-L’application centrale est `index.html`. Les espaces sont accessibles depuis cette même adresse : paiement, reçu, vérification et dashboard.
+## Organisation
+- `shared/` : code commun (`api.js`, `session.js`, `payment.js`, `verification.js`, reçu, scanner, styles). **Une seule copie.**
+- Les `index.html`, `manifest.json` et `sw.js` des six espaces spécialisés sont **générés** : modifier `tools/build-pages.js` puis `node tools/build-pages.js`.
+- Adresse de l'API : `shared/config.js` (publique, ce n'est pas un secret).
 
 ## Sécurité
-
-Ce dépôt ne contient aucun `.env`, aucun jeton administrateur et aucun secret HMAC. Les secrets restent configurés dans les propriétés privées du service Apps Script.
-
-L’URL du service Apps Script présente dans `shared/config.js` est une adresse publique de service, pas un secret d’authentification.
+Aucun secret dans ce dépôt. La session est un jeton de 12 h : le code de l'agent n'est envoyé qu'à la connexion et n'est jamais stocké.
