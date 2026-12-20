@@ -23,6 +23,7 @@
   }
 
   let data = { declarations: [], tarifs: [], paiements: [], recus: [], agences: [] };
+  let currentPending = null;
   let selected = null;     // déclaration choisie
   let attempt = null;      // { key, id } : identifiant de requête réutilisé tant que l'opération n'a pas abouti
 
@@ -156,6 +157,7 @@
       const payment = { NUMERO_RECU: receipt.numero, 'ID DECLARATION': declaration['ID DECLARATION'], ID_AGENT: window.ACCAD_SESSION.agent.ID_AGENT, ID_SERVICE: service, MONTANT: Number(amount), DATE: new Date().toISOString(), STATUT: 'EN_ATTENTE', __requestId: requestId, __receiptData: receipt };
       // L'opération est d'abord durablement enregistrée sur l'appareil. Le réseau ne bloque donc ni le reçu ni l'historique.
       await window.ACCAD_OFFLINE.enqueue({ id: requestId, createdAt: Date.now(), payload, localPayment: payment });
+      currentPending = { requestId, declarationId: declaration['ID DECLARATION'], amount: Number(amount), agent: window.ACCAD_SESSION.agent.ID_AGENT, service };
       data.paiements.push(payment);
       showReceipt(receipt);
       setStatus('Paiement enregistré sur cet appareil. Reçu et historique disponibles immédiatement; synchronisation en arrière-plan.');
@@ -176,10 +178,11 @@
 
   function showReceipt(receipt) {
     receipt = Object.assign({}, receipt, { agence: shortAgency(receipt && receipt.agence) });
-    receiptBox.innerHTML = '<p class="receipt-preview-label">Aperçu exact du reçu imprimé · papier 58 mm</p><div class="receipt-print-preview">' + window.AccadReceipt.render(receipt, RECEIPT_OPTIONS) + '</div>' +
-      '<div class="actions receipt-actions"><button type="button" id="print-receipt">Imprimer le reçu</button></div>';
+    const pending = receipt && receipt.statut === 'EN_ATTENTE';
+    receiptBox.innerHTML = '<p class="receipt-preview-label">' + (pending ? 'Aperçu provisoire · en attente de confirmation serveur' : 'Aperçu exact du reçu imprimé · papier 58 mm') + '</p><div class="receipt-print-preview">' + window.AccadReceipt.render(receipt, RECEIPT_OPTIONS) + '</div>' +
+      '<div class="actions receipt-actions"><button type="button" id="print-receipt"' + (pending ? ' disabled' : '') + '>' + (pending ? 'Impression après synchronisation' : 'Imprimer le reçu') + '</button></div>';
     const button = $('#print-receipt');
-    button.addEventListener('click', () => window.AccadReceipt.print(receipt, RECEIPT_OPTIONS).catch(error => setStatus('Impression impossible : ' + error.message, true)));
+    if (!pending) button.addEventListener('click', () => window.AccadReceipt.print(receipt, RECEIPT_OPTIONS).catch(error => setStatus('Impression impossible : ' + error.message, true)));
     receiptBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     button.focus({ preventScroll: true });
     activatePanel('panel-receipt');
@@ -233,6 +236,13 @@
       data.paiements = data.paiements.filter(p => !p.__requestId || pendingIds.has(p.__requestId));
       pending.forEach(item => { if (item.localPayment && !data.paiements.some(p => p.__requestId === item.id)) data.paiements.push(item.localPayment); });
       await window.ACCAD_OFFLINE.save(service, data);
+      if (currentPending) {
+        const confirmed = data.paiements.find(p => String(p['ID DECLARATION']) === String(currentPending.declarationId) &&
+          String(p.ID_AGENT || '').toUpperCase() === String(currentPending.agent).toUpperCase() &&
+          String(p.ID_SERVICE || '').toUpperCase() === String(currentPending.service).toUpperCase() &&
+          String(p.STATUT || '').toUpperCase() === 'CONFIRME' && Number(p.MONTANT || 0) === currentPending.amount);
+        if (confirmed) { const official = receiptFromPayment(confirmed); if (official) { currentPending = null; showReceipt(official); } }
+      }
       renderResults(); renderHistory();
       if (selected) {   // le solde a pu changer
         selected = data.declarations.find(r => r['ID DECLARATION'] === selected['ID DECLARATION']) || selected;
@@ -252,6 +262,7 @@
       if (response.receiptData) {
         const matched = data.paiements.find(p => p.NUMERO_RECU === response.payment?.NUMERO_RECU);
         if (matched) matched.__receiptData = response.receiptData;
+        currentPending = null;
         showReceipt(response.receiptData);
       }
       await window.ACCAD_OFFLINE.save(service, data);

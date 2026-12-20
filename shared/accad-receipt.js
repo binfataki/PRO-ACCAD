@@ -74,7 +74,7 @@
       '</header>' +
       '<h1 class="recu-titre">REÇU DE CONTRIBUTION</h1>' +
       '<dl class="recu-corps">' + rows + '</dl>' +
-      (hasQr ? '<div class="recu-qr" style="--qr-mm:' + qr.mm + '">' + qr.svg + '</div>' : '<div class="recu-partiel">PAIEMENT PARTIEL<br><small>' + (r.reste ? 'Reste à payer : ' + esc(r.reste) + ' USD' : 'Reste à payer : tarif non défini') + '</small><br><small>QR sur le reçu final</small></div>') +
+      (hasQr ? '<div class="recu-qr" style="--qr-mm:' + qr.mm + '">' + qr.svg + '</div>' : '<div class="recu-partiel">' + (r.statut === 'EN_ATTENTE' ? 'PAIEMENT EN ATTENTE' : 'PAIEMENT PARTIEL') + '<br><small>' + (r.reste !== '' && r.reste !== undefined && r.reste !== null ? 'Reste à payer : ' + esc(r.reste) + ' USD' : 'Reste à payer : tarif non défini') + '</small><br><small>QR disponible sur le reçu final</small></div>') +
       '<p class="recu-check">À vérifier avec l’application ACCAD</p>' +
       '<div class="recu-cut-space" aria-hidden="true"></div>' +
     '</article>';
@@ -112,6 +112,10 @@
    */
   function print(r, options) {
     return new Promise(function (resolve, reject) {
+      if (r && (r.statut === 'EN_ATTENTE' || /^LOCAL-/i.test(String(r.numero || '')))) {
+        reject(new Error('Le reçu officiel n’est pas encore synchronisé. Impression bloquée.'));
+        return;
+      }
       var frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
       /* Android/Chrome imprime mal un iframe srcdoc invisible. On utilise une vraie
