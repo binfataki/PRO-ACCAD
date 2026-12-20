@@ -106,6 +106,47 @@
     return mm;
   }
 
+  /* Rendu thermique rasterisé, repris du moteur CENTRAL_ACCAD/ACCAD_TRACE.
+     Le même bitmap est envoyé à l'imprimante mobile : pas de reflow HTML, pas de QR disséqué. */
+  function image(url) {
+    return new Promise(function (resolve) { var im = new Image(); im.onload = function () { resolve(im); }; im.onerror = function () { resolve(null); }; im.src = url; });
+  }
+  function thermalCanvas(r, options) {
+    options = options || {};
+    var W = 400, pad = 16, font = 'Arial, Helvetica, sans-serif';
+    var f;
+    try { f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure }); }
+    catch (_) { f = { R: String(r.numero || 'EN ATTENTE'), D: String(r.idDeclaration || ''), M: Number(r.montant || 0).toFixed(2), T: '' }; }
+    var hasQr = Boolean(r.signature && String(r.signature).trim()), qr = hasQr ? Qr.build(payloadOf(r), { ecc: 'L', maxDots: 300 }) : null;
+    var logoUrl = options.logoUrl || DEFAULTS.logoUrl;
+    var logoAbs = (typeof document !== 'undefined') ? new URL(logoUrl, document.baseURI).href : logoUrl;
+    return Promise.all([image(logoAbs)]).then(function (imgs) {
+      var canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); canvas.width = W; canvas.height = 1800;
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, canvas.height); ctx.fillStyle = '#000'; ctx.textBaseline = 'top';
+      var y = 18;
+      function center(s, size, weight, gap) { ctx.font = (weight || 'normal') + ' ' + size + 'px ' + font; ctx.textAlign = 'center'; ctx.fillText(String(s || ''), W / 2, y); y += size + (gap === undefined ? 5 : gap); }
+      function line() { for (var x = pad; x < W - pad; x += 12) ctx.fillRect(x, y, 6, 2); y += 14; }
+      function wrap(s, size, weight, max) { ctx.font = (weight || 'bold') + ' ' + size + 'px ' + font; var words = String(s || '').split(/\s+/), rows = [], cur = ''; words.forEach(function (w) { var next = cur ? cur + ' ' + w : w; if (ctx.measureText(next).width > max && cur) { rows.push(cur); cur = w; } else cur = next; }); if (cur) rows.push(cur); return rows; }
+      if (imgs[0]) { var h = 108, w = Math.round(h * imgs[0].width / imgs[0].height); ctx.drawImage(imgs[0], (W - w) / 2, y, w, h); y += h + 8; }
+      center('RDC', 24, 'bold'); center('Province du Nord-Kivu', 21, 'bold'); center('Contribution ACCAD', 21, 'bold'); center('Bureau de Kasindi — 617B', 20, 'bold', 8); line(); center('REÇU DE CONTRIBUTION', 23, 'bold', 8);
+      wrap('Reçu N° ' + f.R, 20, 'bold', W - 2 * pad - 24).forEach(function (s) { center(s, 20, 'bold', 2); }); y += 5; line();
+      function row(label, value, big) { ctx.textAlign = 'left'; ctx.font = 'bold ' + (big ? 18 : 16) + 'px ' + font; ctx.fillText(label, pad, y); ctx.textAlign = 'right'; ctx.font = 'bold ' + (big ? 25 : 17) + 'px ' + font; var rows = wrap(value, big ? 25 : 17, 'bold', W - 150); if (rows.length === 1) ctx.fillText(rows[0], W - pad, y); else { ctx.textAlign = 'left'; rows.forEach(function (s, i) { ctx.fillText(s, 150, y + i * (big ? 28 : 21)); }); } y += Math.max(big ? 54 : 32, rows.length * (big ? 28 : 21)); }
+      row('Reçu N°', f.R); row('ID déc', f.D); row('N° E', r.numeroE); row('Catégorie', r.categorie); if (r.description) row('Description', r.description); row('Montant', f.M + ' USD', true); row('Agence', r.agence); row('Agent', r.agent); row('Date', Core.displayDateTime(f.T)); row('Site', Core.SITES[r.site] || r.site);
+      line();
+      if (hasQr && qr) {
+        var quiet = 4, moduleDots = qr.moduleDots, side = (qr.modules + quiet * 2) * moduleDots;
+        var qx = Math.round((W - side) / 2), qy = y;
+        ctx.fillStyle = '#fff'; ctx.fillRect(qx, qy, side, side); ctx.fillStyle = '#000';
+        for (var qrRow = 0; qrRow < qr.modules; qrRow++) for (var qrCol = 0; qrCol < qr.modules; qrCol++) {
+          if (qr.matrix[qrRow][qrCol]) ctx.fillRect(qx + (qrCol + quiet) * moduleDots, qy + (qrRow + quiet) * moduleDots, moduleDots, moduleDots);
+        }
+        y += side + 12; center('À vérifier avec l’application ACCAD', 17, 'bold', 18);
+      }
+      else { center(r.statut === 'EN_ATTENTE' ? 'PAIEMENT EN ATTENTE' : 'PAIEMENT PARTIEL', 20, 'bold', 5); center('Reste à payer : ' + (r.reste !== '' && r.reste !== undefined ? r.reste + ' USD' : 'tarif non défini'), 15, 'normal', 5); center('QR disponible sur le reçu final', 15, 'normal', 18); center('À vérifier avec l’application ACCAD', 16, 'bold', 18); }
+      var out = document.createElement('canvas'); out.width = W; out.height = Math.max(1, Math.ceil(y + 30)); out.getContext('2d').drawImage(canvas, 0, 0); return out;
+    });
+  }
+
   /**
    * Imprime via un iframe invisible : l'interface de la PWA n'est jamais imprimée.
    * @returns {Promise<void>} résolu quand la boîte d'impression est lancée.
@@ -116,39 +157,39 @@
         reject(new Error('Le reçu officiel n’est pas encore synchronisé. Impression bloquée.'));
         return;
       }
-      var frame = document.createElement('iframe');
-      frame.setAttribute('aria-hidden', 'true');
-      /* Android/Chrome imprime mal un iframe srcdoc invisible. On utilise une vraie
-         page autonome, comme ACCAD_PERCEPTION, placée hors écran mais réellement rendue. */
-      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;opacity:1;background:#fff';
-      var cleaned = false;
-      function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
-      function prepareAndPrint() {
-        var w = frame.contentWindow;
-        var imgs = Array.prototype.slice.call(w.document.images);
-        Promise.all(imgs.map(function (im) {
-          return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; });
-        })).then(function () {
-          /* Laisser le navigateur mobile appliquer les polices et calculer le QR avant mesure. */
-          setTimeout(function () {
-            try { fitPageToReceipt(w); } catch (e) { reject(e); return; }
-            w.addEventListener('afterprint', cleanup);
-            w.focus();
-            w.print();
-            resolve();
-            setTimeout(cleanup, 120000);
-          }, 120);
-        }).catch(reject);
-      }
-      document.body.appendChild(frame);
-      /* document.write est mieux supporté par le moteur d'impression Android que srcdoc. */
-      try {
-        var doc = frame.contentWindow.document;
-        doc.open();
-        doc.write(documentHtml(r, options));
-        doc.close();
-        setTimeout(prepareAndPrint, 50);
-      } catch (e) { cleanup(); reject(e); }
+      thermalCanvas(r, options).then(function (canvas) {
+        var frame = document.createElement('iframe');
+        frame.setAttribute('aria-hidden', 'true');
+        /* Même stratégie que CENTRAL_ACCAD/ACCAD_TRACE : l'imprimante ne reçoit
+           qu'une image de 400 px, jamais le HTML qui peut se réorganiser sur Android. */
+        frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;opacity:1;background:#fff';
+        var cleaned = false;
+        function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
+        document.body.appendChild(frame);
+        try {
+          var doc = frame.contentWindow.document;
+          var data = canvas.toDataURL('image/png');
+          var heightMm = Math.max(1, Math.ceil(canvas.height * 25.4 / 203.2));
+          doc.open();
+          doc.write('<!doctype html><html><head><meta charset="utf-8"><style>' +
+            '@page{size:58mm ' + heightMm + 'mm;margin:0}' +
+            'html,body{margin:0;padding:0;width:58mm;background:#fff}' +
+            'body{display:block}img{display:block;width:51mm;height:auto;margin:0 auto}' +
+            '</style></head><body><img id="receipt" src="' + data + '"></body></html>');
+          doc.close();
+          var img = doc.getElementById('receipt');
+          var doPrint = function () {
+            setTimeout(function () {
+              frame.contentWindow.addEventListener('afterprint', cleanup);
+              frame.contentWindow.focus();
+              frame.contentWindow.print();
+              resolve();
+              setTimeout(cleanup, 120000);
+            }, 120);
+          };
+          if (img.complete) doPrint(); else { img.onload = doPrint; img.onerror = doPrint; }
+        } catch (e) { cleanup(); reject(e); }
+      }).catch(reject);
     });
   }
 
