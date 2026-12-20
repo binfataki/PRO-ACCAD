@@ -1,0 +1,36 @@
+/* ACCAD TRACE PRO — reçu 58 mm : CSS SPÉCIAL IMPRESSION THERMIQUE
+ * À charger APRÈS receipt.css. Papier 58 mm, contenu 50 mm centré avec 4 mm de marge de chaque côté.
+ * Réglage navigateur : marges = Aucune, échelle = 100 %, en-têtes/pieds désactivés.
+ */
+/* Chrome ignore « auto » : la hauteur exacte est injectée par AccadReceipt.print(). Valeur de repli pour les autres moteurs : */
+@page { size: 58mm auto; margin: 0; }
+
+@media print {
+  html, body.recu-page {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 58mm;
+    background: #fff !important;
+  }
+  .recu {
+    --u: 1mm;                 /* 1 u = 1 mm : mise en page exacte */
+    width: 50mm;              /* contenu centré, marges latérales de sécurité */
+    margin: 0 auto;           /* centré dans le papier de 58 mm : 5 mm de chaque côté */
+    border: 0;
+    padding: 1mm 0 8mm;       /* 8 mm en bas pour la coupe */
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  /* Noir pur partout, aucun gris, aucun effet */
+  .recu, .recu * {
+    color: #000 !important;
+    text-shadow: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    opacity: 1 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .recu-logo { image-rendering: pixelated; }
+  .recu-qr-svg { shape-rendering: crispEdges; }
+}

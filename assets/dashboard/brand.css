@@ -1,0 +1,17 @@
+:root {
+  --accad-blue: #0B5F86;
+  --accad-blue-dark: #08435F;
+  --accad-yellow: #FFE200;
+  --accad-red: #E81E25;
+  --accad-ink: #111111;
+  --accad-paper: #FFFFFF;
+  --accad-surface: #EEF3F6;
+  --accad-border: #8FA3AF;
+  --accad-ok: #1B7F3B;
+}
+body { color: var(--accad-ink); background: var(--accad-surface); font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+/* Texte : toujours --accad-ink ou blanc sur bleu. Jamais de gris clair. Jaune uniquement en fond ou sur bleu. */
+.accad-bar { background: var(--accad-blue); color: #fff; }
+.accad-badge-ok { background: var(--accad-ok); color: #fff; }
+.accad-badge-wait { background: var(--accad-yellow); color: #111; }
+.accad-badge-ko { background: var(--accad-red); color: #fff; }

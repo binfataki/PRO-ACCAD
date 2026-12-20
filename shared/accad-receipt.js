@@ -1,0 +1,127 @@
+/*!
+ * ACCAD TRACE PRO — rendu et impression du reçu de contribution (58 mm).
+ * Dépend de : accad-core.js, accad-qr.js (+ vendor/qrcode-generator.js).
+ *
+ * Objet reçu attendu (fourni par le SERVEUR après confirmation du paiement) :
+ * {
+ *   numero:'AMI-20261220-000123', idDeclaration:'KAS-2026-004521', numeroE:'E-118842',
+ *   montant:'25.00', agence:'…', plaque:'…' (facultatif), agent:'…',
+ *   dateHeure:'20261220T143205', site:'AMI'|'JOK'|'HEX'|'GUI',
+ *   signature:'XXXXXXXXXXXXXXXXXXXX'          // 20 caractères base32, calculée côté serveur
+ * }
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./accad-core.js'), require('./accad-qr.js'));
+  else root.AccadReceipt = factory(root.AccadCore, root.AccadQr);
+})(this, function (Core, Qr) {
+  'use strict';
+
+  var DEFAULTS = {
+    logoUrl: 'assets/receipt-logo-58mm-compact.png',
+    cssUrls: ['css/receipt.css', 'css/receipt-thermal.css'],
+    qrEcc: 'M',
+    qrMaxDots: 300
+  };
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  /** Échappe puis autorise un retour à la ligne après - / . _ (numéros longs sur 2 lignes). */
+  function breakable(s) { return esc(s).replace(/([-\/._])/g, '$1<wbr>'); }
+
+  function payloadOf(r) {
+    return Core.buildPayload({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure }, r.signature);
+  }
+
+  function row(label, valueHtml, cls) {
+    return '<div class="recu-ligne"><dt>' + esc(label) + '</dt><dd' + (cls ? ' class="' + cls + '"' : '') + '>' + valueHtml + '</dd></div>';
+  }
+
+  /** Retourne le HTML complet du reçu (un seul bloc <article>, sans <table>). */
+  function render(r, options) {
+    var o = Object.assign({}, DEFAULTS, options || {});
+    var f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure });
+    var qr = Qr.build(payloadOf(r), { ecc: o.qrEcc, maxDots: o.qrMaxDots });
+    var siteLabel = Core.SITES[r.site] || r.site;
+    var rows = '' +
+      row('Reçu N°', breakable(f.R), 'recu-fort') +
+      row('ID déc', breakable(f.D)) +
+      row('N° E', breakable(r.numeroE)) +
+      row('Montant', esc(f.M) + ' USD', 'recu-fort') +
+      row('Agence', esc(r.agence)) +
+      (r.plaque && String(r.plaque).trim() ? row('Plaque', breakable(String(r.plaque).trim())) : '') +
+      row('Agent', esc(r.agent)) +
+      row('Date', esc(Core.displayTimestamp(f.T))) +
+      row('Site', esc(siteLabel));
+
+    return '<article class="recu" aria-label="Reçu de contribution">' +
+      '<header class="recu-entete">' +
+        '<img class="recu-logo" src="' + esc(o.logoUrl) + '" alt="ACCAD">' +
+        '<p>RDC</p><p>Province du Nord-Kivu</p>' +
+        '<p class="recu-contribution">Contribution ACCAD</p>' +
+        '<p>Bureau de Kasindi — 617B</p>' +
+      '</header>' +
+      '<h1 class="recu-titre">REÇU DE CONTRIBUTION</h1>' +
+      '<dl class="recu-corps">' + rows + '</dl>' +
+      '<div class="recu-qr" style="--qr-mm:' + qr.mm + '">' + qr.svg + '</div>' +
+    '</article>';
+  }
+
+  /** Page HTML autonome (pour iframe d'impression ou aperçu). */
+  function documentHtml(r, options) {
+    var o = Object.assign({}, DEFAULTS, options || {});
+    var base = (typeof document !== 'undefined') ? document.baseURI : '';
+    var links = o.cssUrls.map(function (u) {
+      return '<link rel="stylesheet" href="' + esc(base ? new URL(u, base).href : u) + '">';
+    }).join('');
+    var logo = base ? new URL(o.logoUrl, base).href : o.logoUrl;
+    return '<!doctype html><html lang="fr"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1"><title>Reçu ' + esc(r.numero) + '</title>' +
+      links + '</head><body class="recu-page">' + render(r, Object.assign({}, o, { logoUrl: logo })) + '</body></html>';
+  }
+
+  /**
+   * Chrome/Edge/Android ignorent « @page { size: 58mm auto } » : on mesure donc la hauteur réelle du reçu
+   * (en mm d'impression, 1 u = 1 mm) et on fixe « @page { size: 58mm <hauteur>mm } ». Papier continu, aucune page blanche.
+   */
+  function fitPageToReceipt(win) {
+    var doc = win.document, tmp = doc.createElement('style');
+    tmp.textContent = '.recu{--u:1mm !important;border:0 !important;padding:1mm 0 8mm !important}';
+    doc.head.appendChild(tmp);
+    var mm = Math.ceil(doc.querySelector('.recu').getBoundingClientRect().height * 25.4 / 96) + 1;
+    tmp.textContent = '@page{size:58mm ' + mm + 'mm;margin:0}';
+    return mm;
+  }
+
+  /**
+   * Imprime via un iframe invisible : l'interface de la PWA n'est jamais imprimée.
+   * @returns {Promise<void>} résolu quand la boîte d'impression est lancée.
+   */
+  function print(r, options) {
+    return new Promise(function (resolve, reject) {
+      var frame = document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+      var cleaned = false;
+      function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
+      frame.onload = function () {
+        var w = frame.contentWindow;
+        var imgs = Array.prototype.slice.call(w.document.images);
+        Promise.all(imgs.map(function (im) {
+          return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; });
+        })).then(function () {
+          fitPageToReceipt(w);
+          w.addEventListener('afterprint', cleanup);
+          w.focus(); w.print(); resolve();
+          setTimeout(cleanup, 120000);
+        }).catch(reject);
+      };
+      frame.srcdoc = documentHtml(r, options);
+      document.body.appendChild(frame);
+    });
+  }
+
+  return { render: render, documentHtml: documentHtml, print: print, payloadOf: payloadOf, fitPageToReceipt: fitPageToReceipt };
+});

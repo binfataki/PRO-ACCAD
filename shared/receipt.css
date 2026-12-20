@@ -1,0 +1,71 @@
+/* ACCAD TRACE PRO — reçu de contribution 58 mm : CSS NORMAL (écran + base commune)
+ * Toutes les dimensions sont des multiples de --u :
+ *   --u = 1mm à l'impression (50 mm de contenu sur papier 58 mm)
+ *   --u = 2.2mm à l'écran (aperçu agrandi ≈ 400 px de large)
+ * Aucun gris, aucune ombre, aucun dégradé, aucun <table>.
+ */
+.recu {
+  --u: 2.2mm;
+  box-sizing: border-box;
+  width: calc(var(--u) * 50);
+  margin: 0 auto;
+  padding: calc(var(--u) * 1) 0 calc(var(--u) * 6);
+  background: #fff;
+  color: #000;
+  font-family: Arial, "Liberation Sans", "DejaVu Sans", Helvetica, sans-serif;
+  font-size: calc(var(--u) * 2.9);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.recu, .recu * { box-sizing: border-box; color: #000; text-shadow: none; box-shadow: none; opacity: 1; }
+.recu p, .recu h1, .recu dl, .recu dd, .recu dt { margin: 0; padding: 0; }
+
+/* En-tête */
+.recu-logo { display: block; width: 100%; height: auto; margin: 0 auto calc(var(--u) * .5); image-rendering: pixelated; image-rendering: crisp-edges; }
+.recu-entete p { font-size: calc(var(--u) * 2.9); }
+.recu-entete .recu-contribution { font-size: calc(var(--u) * 3.3); }
+
+/* Titre : lisible mais pas démesuré, encadré de deux filets noirs pleins */
+.recu-titre {
+  margin: calc(var(--u) * 2) 0 calc(var(--u) * 1.5);
+  padding: calc(var(--u) * 1) 0;
+  border-top: calc(var(--u) * .35) solid #000;
+  border-bottom: calc(var(--u) * .35) solid #000;
+  font-size: calc(var(--u) * 3.2);
+  line-height: 1.2;
+  font-weight: 700;
+}
+
+/* Corps : deux colonnes en grille CSS (pas de tableau). La 2e colonne est « reculée » :
+ * une valeur longue retourne à la ligne SOUS la valeur, jamais sous l'étiquette. */
+.recu-corps { text-align: left; }
+.recu-ligne {
+  display: grid;
+  grid-template-columns: calc(var(--u) * 17) minmax(0, 1fr);
+  column-gap: calc(var(--u) * 1.5);
+  padding: calc(var(--u) * .45) 0;
+  break-inside: avoid;
+}
+.recu-ligne dt { font-size: calc(var(--u) * 2.7); }
+.recu-ligne dd { overflow-wrap: anywhere; word-break: break-word; }
+.recu-ligne dd.recu-fort { font-size: calc(var(--u) * 3.2); }
+
+/* QR centré, zone blanche intégrée au SVG + marge de sécurité */
+.recu-qr {
+  display: flex;
+  justify-content: center;
+  margin: calc(var(--u) * 2.5) 0 0;
+  padding: calc(var(--u) * 1) 0;
+  background: #fff;
+  border-top: calc(var(--u) * .35) solid #000;
+}
+.recu-qr-svg { display: block; width: calc(var(--u) * var(--qr-mm)); height: calc(var(--u) * var(--qr-mm)); background: #fff; }
+
+/* Aperçu écran uniquement */
+@media screen {
+  .recu-page { margin: 0; padding: 12px; background: #fff; }
+  .recu { border: 2px solid #000; }
+}
