@@ -4,6 +4,12 @@
   window.ACCAD_API.request = async function (action, payload, method) {
     const data = await original.apply(this, arguments);
     if (action === 'payment.create' && data.receiptData) {
+      if (typeof window.setStatus === 'function') {
+        const expected = Number(data.expectedAmount || 0), total = Number(data.totalPaid || 0);
+        window.setStatus(expected > 0 && total < expected
+          ? `Paiement partiel enregistré : ${total.toFixed(2)} / ${expected.toFixed(2)} USD.`
+          : 'Paiement enregistré et montant attendu atteint.');
+      }
       setTimeout(function () {
         const zone = document.querySelector('#receipt');
         if (!zone) return;
