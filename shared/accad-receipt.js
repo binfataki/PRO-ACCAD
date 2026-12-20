@@ -117,7 +117,9 @@
     var f;
     try { f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure }); }
     catch (_) { f = { R: String(r.numero || 'EN ATTENTE'), D: String(r.idDeclaration || ''), M: Number(r.montant || 0).toFixed(2), T: '' }; }
-    var hasQr = Boolean(r.signature && String(r.signature).trim()), qr = hasQr ? Qr.build(payloadOf(r), { ecc: 'L', maxDots: 300 }) : null;
+    /* Le contenu reste celui d'ACCAD PRO. Seul le dessin thermique est repris
+       de l'ancien moteur pour éviter le QR fragmenté à l'impression. */
+    var hasQr = Boolean(r.signature && String(r.signature).trim()), qr = hasQr ? Qr.build(payloadOf(r), { ecc: options.qrEcc || DEFAULTS.qrEcc, maxDots: 300 }) : null;
     var logoUrl = options.logoUrl || DEFAULTS.logoUrl;
     var logoAbs = (typeof document !== 'undefined') ? new URL(logoUrl, document.baseURI).href : logoUrl;
     return Promise.all([image(logoAbs)]).then(function (imgs) {
@@ -162,19 +164,18 @@
         frame.setAttribute('aria-hidden', 'true');
         /* Même stratégie que CENTRAL_ACCAD/ACCAD_TRACE : l'imprimante ne reçoit
            qu'une image de 400 px, jamais le HTML qui peut se réorganiser sur Android. */
-        frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;opacity:1;background:#fff';
+        frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:1;background:#fff';
         var cleaned = false;
         function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
         document.body.appendChild(frame);
         try {
           var doc = frame.contentWindow.document;
           var data = canvas.toDataURL('image/png');
-          var heightMm = Math.max(1, Math.ceil(canvas.height * 25.4 / 203.2));
           doc.open();
           doc.write('<!doctype html><html><head><meta charset="utf-8"><style>' +
-            '@page{size:58mm ' + heightMm + 'mm;margin:0}' +
-            'html,body{margin:0;padding:0;width:58mm;background:#fff}' +
-            'body{display:block}img{display:block;width:51mm;height:auto;margin:0 auto}' +
+            '@page{size:58mm auto;margin:0}' +
+            'html,body{width:51mm;margin:0 auto;padding:0;background:#fff}' +
+            'img{display:block;width:51mm;height:auto}' +
             '</style></head><body><img id="receipt" src="' + data + '"></body></html>');
           doc.close();
           var img = doc.getElementById('receipt');
