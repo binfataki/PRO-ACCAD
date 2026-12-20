@@ -21,7 +21,7 @@
 <p class="muted">Scannez le QR du reçu. À défaut, saisissez son numéro. Un reçu ne peut être validé qu’une seule fois.</p>
 <form id="form" novalidate>
 <label class="field">QR ou numéro de reçu<input id="code" autocomplete="off" autocapitalize="characters" required></label>
-<div class="actions"><button type="submit">Vérifier</button><button type="button" class="secondary" id="scan-btn">Scanner le QR</button></div>
+<div class="actions"><button type="submit">Vérifier</button><button type="button" class="secondary" id="scan-btn">Scanner le QR</button><button type="button" class="secondary" id="sync-btn">Synchroniser la base</button></div>
 </form>
 <video id="scan-video" class="scan-frame" playsinline hidden></video>
 <div data-status></div>
@@ -33,9 +33,13 @@
 <script src="../shared/api.js"></script>
 <script src="../shared/ui.js"></script>
 <script src="../shared/session.js"></script>
+<script src="../shared/vendor/qrcode-generator.js"></script>
 <script src="../shared/accad-core.js"></script>
+<script src="../shared/accad-qr.js"></script>
+<script src="../shared/accad-receipt.js"></script>
 <script src="../shared/vendor/jsQR.js"></script>
 <script src="../shared/accad-scanner.js"></script>
+<script src="../shared/offline-store.js"></script>
 <script src="../shared/verification.js"></script>
 </body>
 </html>

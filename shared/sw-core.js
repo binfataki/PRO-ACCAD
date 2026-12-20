@@ -4,9 +4,11 @@
  * Stratégie : réseau d'abord (le code à jour passe dès qu'il y a du réseau), cache en secours hors ligne.
  * Les appels à l'API Google ne sont JAMAIS interceptés.
  */
-const CACHE = 'accad-trace-pro-v3';
+// Incrémenté pour forcer les PWA déjà installées à récupérer api.js/config.js
+// à jour après une nouvelle publication GitHub Pages.
+const CACHE = 'accad-trace-pro-v5';
 const SHARED = ['config.js', 'api.js', 'ui.js', 'session.js', 'payment.js', 'deposit.js', 'internal-check.js', 'verification.js',
-  'accad-core.js', 'accad-qr.js', 'accad-receipt.js', 'accad-scanner.js', 'vendor/qrcode-generator.js', 'vendor/jsQR.js',
+  'accad-core.js', 'accad-qr.js', 'accad-receipt.js', 'accad-scanner.js', 'offline-store.js', 'vendor/qrcode-generator.js', 'vendor/jsQR.js',
   'styles.css', 'app.css', 'receipt.css', 'receipt-thermal.css'];
 const ASSETS = ['logo.png', 'receipt-logo-58mm-compact.png', 'favicon.png', 'icon-192.png'];
 
