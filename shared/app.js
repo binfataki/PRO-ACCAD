@@ -5,7 +5,7 @@
   const status=$('[data-status]');
   window.setStatus=(message,error=false)=>{if(status){status.textContent=message;status.className=error?'notice error':'notice';}};
   window.escapeHtml=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
-  if(!document.title.includes('Dashboard') && 'serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
   const path=location.pathname.toLowerCase();
   if(!window.ACCAD_SITE){
     if(path.includes('paiement-amicongo'))window.ACCAD_SITE={serviceId:'617B001',label:'Amicongo',scope:'SITE'};
