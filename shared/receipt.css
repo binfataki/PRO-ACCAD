@@ -74,5 +74,5 @@
   .recu { border: 2px solid #000; }
   /* Aperçu écran à l'échelle papier : le contenu est exactement celui de l'impression 58 mm. */
   .receipt-print-preview { width: 58mm; margin: 0 auto; padding: 4mm; background: #fff; border: 1px solid #d7dce2; }
-  .receipt-print-preview .recu { --u: 1mm; width: 50mm; margin: 0 auto; border: 0; }
+  .receipt-print-preview .recu { --u: 1mm; width: 51mm; margin: 0 auto; border: 0; }
 }

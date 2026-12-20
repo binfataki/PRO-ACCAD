@@ -229,6 +229,8 @@
       const response = await api.request('sync', { serviceId: service });
       data = { declarations: response.declarations || [], tarifs: response.tarifs || [], paiements: response.paiements || [], recus: response.recus || [], agences: response.agences || [] };
       const pending = await window.ACCAD_OFFLINE.pending().catch(() => []);
+      const pendingIds = new Set(pending.map(item => item.id));
+      data.paiements = data.paiements.filter(p => !p.__requestId || pendingIds.has(p.__requestId));
       pending.forEach(item => { if (item.localPayment && !data.paiements.some(p => p.__requestId === item.id)) data.paiements.push(item.localPayment); });
       await window.ACCAD_OFFLINE.save(service, data);
       renderResults(); renderHistory();

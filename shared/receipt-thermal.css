@@ -14,7 +14,7 @@
   }
   .recu {
     --u: 1mm;                 /* 1 u = 1 mm : mise en page exacte */
-    width: 50mm;              /* contenu centré, marges latérales de sécurité */
+    width: 51mm;              /* même largeur utile que l'ancien rendu mobile ACCAD_PERCEPTION */
     margin: 0 auto;           /* centré dans le papier de 58 mm : 5 mm de chaque côté */
     border: 0;
     padding: 1mm 0 8mm;       /* 8 mm en bas pour la coupe */

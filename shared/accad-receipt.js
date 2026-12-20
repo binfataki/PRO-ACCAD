@@ -42,7 +42,13 @@
   /** Retourne le HTML complet du reçu (un seul bloc <article>, sans <table>). */
   function render(r, options) {
     var o = Object.assign({}, DEFAULTS, options || {});
-    var f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure });
+    var f;
+    try {
+      f = Core.normalizeFields({ R: r.numero, D: r.idDeclaration, M: r.montant, T: r.dateHeure });
+    } catch (_) {
+      /* Aperçu local avant synchronisation : il est visible, mais ne peut pas être signé ni validé. */
+      f = { R: String(r.numero || 'EN ATTENTE'), D: String(r.idDeclaration || ''), M: Number(r.montant || 0).toFixed(2), T: '' };
+    }
     var hasQr = Boolean(r.signature && String(r.signature).trim());
     var qr = hasQr ? Qr.build(payloadOf(r), { ecc: o.qrEcc, maxDots: o.qrMaxDots }) : null;
     var siteLabel = Core.SITES[r.site] || r.site;
@@ -108,23 +114,37 @@
     return new Promise(function (resolve, reject) {
       var frame = document.createElement('iframe');
       frame.setAttribute('aria-hidden', 'true');
-      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;visibility:visible;opacity:1';
+      /* Android/Chrome imprime mal un iframe srcdoc invisible. On utilise une vraie
+         page autonome, comme ACCAD_PERCEPTION, placée hors écran mais réellement rendue. */
+      frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:58mm;height:1000mm;border:0;opacity:1;background:#fff';
       var cleaned = false;
       function cleanup() { if (!cleaned) { cleaned = true; setTimeout(function () { frame.remove(); }, 500); } }
-      frame.onload = function () {
+      function prepareAndPrint() {
         var w = frame.contentWindow;
         var imgs = Array.prototype.slice.call(w.document.images);
         Promise.all(imgs.map(function (im) {
           return im.complete ? 0 : new Promise(function (ok) { im.onload = im.onerror = ok; });
         })).then(function () {
-          fitPageToReceipt(w);
-          w.addEventListener('afterprint', cleanup);
-          w.focus(); w.print(); resolve();
-          setTimeout(cleanup, 120000);
+          /* Laisser le navigateur mobile appliquer les polices et calculer le QR avant mesure. */
+          setTimeout(function () {
+            try { fitPageToReceipt(w); } catch (e) { reject(e); return; }
+            w.addEventListener('afterprint', cleanup);
+            w.focus();
+            w.print();
+            resolve();
+            setTimeout(cleanup, 120000);
+          }, 120);
         }).catch(reject);
-      };
-      frame.srcdoc = documentHtml(r, options);
+      }
       document.body.appendChild(frame);
+      /* document.write est mieux supporté par le moteur d'impression Android que srcdoc. */
+      try {
+        var doc = frame.contentWindow.document;
+        doc.open();
+        doc.write(documentHtml(r, options));
+        doc.close();
+        setTimeout(prepareAndPrint, 50);
+      } catch (e) { cleanup(); reject(e); }
     });
   }
 
