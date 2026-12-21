@@ -38,20 +38,27 @@
     async pending() { return tx('outbox', 'readonly', s => s.getAll()); },
     async retryErrors() { const all = await this.pending(); for (const item of all.filter(x => x.status === 'ERROR')) { item.status = 'PENDING'; item.lastError = ''; await tx('outbox', 'readwrite', s => s.put(item)); } },
     async remove(id) { return tx('outbox', 'readwrite', s => s.delete(id)); },
+    isRetryable(error) { return ['RESEAU', 'SERVEUR_OCCUPE', 'SESSION_EXPIREE', 'SESSION_INVALIDE'].includes(error && error.code); },
     async flush(api, service, onApplied, onFailed) {
       if (navigator.onLine === false) return;
-      const queue = (await this.pending()).filter(item => item.status !== 'ERROR').sort((a, b) => a.createdAt - b.createdAt);
+      const me = String(window.ACCAD_SESSION?.agent?.ID_AGENT || '').toUpperCase();
+      // Un agent n'envoie que SES paiements (le serveur les attribue à la session en cours).
+      const queue = (await this.pending()).filter(item => item.status !== 'ERROR' &&
+        String(item.localPayment?.ID_AGENT || me).toUpperCase() === me).sort((a, b) => a.createdAt - b.createdAt);
       for (const item of queue) {
+        let response;
         try {
-          const response = await api.request('payment.create', {payment: item.payload});
-          await this.remove(item.id);
-          await onApplied(item, response);
+          response = await api.request('payment.create', {payment: item.payload});
         } catch (error) {
-          await onFailed(item, error);
-          item.status = error.code === 'RESEAU' ? 'PENDING' : 'ERROR';
+          item.status = this.isRetryable(error) ? 'PENDING' : 'ERROR';
           item.lastError = error.message;
           await tx('outbox', 'readwrite', s => s.put(item));
+          await onFailed(item, error);
+          continue;
         }
+        // Hors du try : une erreur d'affichage ne doit jamais remettre un paiement confirmé dans la file.
+        await this.remove(item.id);
+        await onApplied(item, response);
       }
     }
   };

@@ -26,12 +26,10 @@ const head = (title) => `<!doctype html>
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
 <link rel="stylesheet" href="../shared/styles.css">
 <link rel="stylesheet" href="../shared/app.css">
-<link rel="stylesheet" href="../shared/receipt.css">
-<link rel="stylesheet" href="../shared/receipt-thermal.css">
 <title>${title}</title>
 </head>`;
 
-const core = ['config', 'api', 'ui', 'session'].map(f => `<script src="../shared/${f}.js"></script>`).join('\n');
+const core = ['config', 'api', 'ui', 'session'].map(f => `<script src="../shared/${f}.js?v=8"></script>`).join('\n');
 
 function paymentPage(p) {
   return `${head('ACCAD TRACE PRO · Paiement ' + p.label)}
@@ -81,15 +79,16 @@ function paymentPage(p) {
 </section>
 </main>
 ${core}
-<script src="../shared/vendor/qrcode-generator.js"></script>
-<script src="../shared/accad-core.js"></script>
-<script src="../shared/accad-qr.js"></script>
-<script src="../shared/accad-receipt.js"></script>
-<script src="../shared/vendor/jsQR.js"></script>
-<script src="../shared/accad-scanner.js"></script>
-<script src="../shared/payment.js"></script>
-<script src="../shared/deposit.js"></script>
-<script src="../shared/internal-check.js"></script>
+<script src="../shared/vendor/qrcode-generator.js?v=8"></script>
+<script src="../shared/accad-core.js?v=8"></script>
+<script src="../shared/accad-qr.js?v=8"></script>
+<script src="../shared/accad-receipt.js?v=8"></script>
+<script src="../shared/vendor/jsQR.js?v=8"></script>
+<script src="../shared/accad-scanner.js?v=8"></script>
+<script src="../shared/offline-store.js?v=8"></script>
+<script src="../shared/payment.js?v=8"></script>
+<script src="../shared/deposit.js?v=8"></script>
+<script src="../shared/internal-check.js?v=8"></script>
 </body>
 </html>
 `;
@@ -105,7 +104,7 @@ function verificationPage(v) {
 <p class="muted">Scannez le QR du reçu. À défaut, saisissez son numéro. Un reçu ne peut être validé qu’une seule fois.</p>
 <form id="form" novalidate>
 <label class="field">QR ou numéro de reçu<input id="code" autocomplete="off" autocapitalize="characters" required></label>
-<div class="actions"><button type="submit">Vérifier</button><button type="button" class="secondary" id="scan-btn">Scanner le QR</button></div>
+<div class="actions"><button type="submit">Vérifier</button><button type="button" class="secondary" id="scan-btn">Scanner le QR</button><button type="button" class="secondary" id="sync-btn">Synchroniser la base</button></div>
 </form>
 <video id="scan-video" class="scan-frame" playsinline hidden></video>
 <div data-status></div>
@@ -114,10 +113,14 @@ function verificationPage(v) {
 <section class="panel"><h2>Contrôles de cette séance</h2><ul id="log" class="verify-log"></ul></section>
 </main>
 ${core}
-<script src="../shared/accad-core.js"></script>
-<script src="../shared/vendor/jsQR.js"></script>
-<script src="../shared/accad-scanner.js"></script>
-<script src="../shared/verification.js"></script>
+<script src="../shared/vendor/qrcode-generator.js?v=8"></script>
+<script src="../shared/accad-core.js?v=8"></script>
+<script src="../shared/accad-qr.js?v=8"></script>
+<script src="../shared/accad-receipt.js?v=8"></script>
+<script src="../shared/vendor/jsQR.js?v=8"></script>
+<script src="../shared/accad-scanner.js?v=8"></script>
+<script src="../shared/offline-store.js?v=8"></script>
+<script src="../shared/verification.js?v=8"></script>
 </body>
 </html>
 `;
@@ -137,7 +140,7 @@ function write(dir, files) {
   fs.mkdirSync(path.join(root, dir), { recursive: true });
   Object.keys(files).forEach(name => fs.writeFileSync(path.join(root, dir, name), files[name]));
 }
-const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js');\n";
+const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js?v=8');\n";
 
 PAYMENT.forEach(p => write(p.dir, { 'index.html': paymentPage(p), 'manifest.json': manifest('ACCAD TRACE PRO · Paiement ' + p.label, 'Paiement ' + p.label), 'sw.js': sw }));
 VERIFICATION.forEach(v => write(v.dir, { 'index.html': verificationPage(v), 'manifest.json': manifest('ACCAD TRACE PRO · Vérification ' + v.label, 'Vérif. ' + v.label), 'sw.js': sw }));

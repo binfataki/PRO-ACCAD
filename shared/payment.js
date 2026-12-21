@@ -10,7 +10,7 @@
   const service = document.body.dataset.service;
   const label = document.body.dataset.label;
   const SITE_PREFIX = { '617B001': 'AMI', '617B002': 'JOK', '617B000': 'HEX', 'GUICHET': 'GUI' };
-  const RECEIPT_OPTIONS = { logoUrl: '../assets/receipt-logo-58mm-compact.png', cssUrls: ['../shared/receipt.css', '../shared/receipt-thermal.css'] };
+  const RECEIPT_OPTIONS = { logoUrl: '../assets/receipt-logo-58mm-compact.png' };
   const MAX_RESULTS = 20;
 
   const form = $('#form'), filterInput = $('#e-filter'), results = $('#results'), selection = $('#selection');
@@ -23,7 +23,8 @@
   }
 
   let data = { declarations: [], tarifs: [], paiements: [], recus: [], agences: [] };
-  let currentPending = null;
+  let shownNumber = '';      // numéro du reçu affiché
+  let showSequence = 0;
   let selected = null;     // déclaration choisie
   let attempt = null;      // { key, id } : identifiant de requête réutilisé tant que l'opération n'a pas abouti
 
@@ -113,7 +114,7 @@
       '<div><small>Déjà payé</small><b>' + money(paid) + '</b></div>' +
       '<div><small>Reste</small><b>' + (remaining === null ? '—' : money(remaining)) + '</b></div></div>' +
       '<p class="hint">' + esc(selected['ID DECLARATION']) + '</p>' +
-      (isHomogene ? '<p class="hint"><b>Désignation réelle dans Google Sheets :</b> ' + esc(selected.DESIGNATION || '—') + '</p><label class="field receipt-description-field">Description courte à imprimer<input id="receipt-description" maxlength="80" autocomplete="off" placeholder="Saisissez la description courte" value=""></label>' : '') +
+      (isHomogene ? '<p class="hint"><b>Désignation réelle dans Google Sheets :</b> ' + esc(selected.DESIGNATION || '—') + '</p><label class="field receipt-description-field">Description courte (exigée par le serveur, non imprimée)<input id="receipt-description" maxlength="80" autocomplete="off" placeholder="Saisissez la description courte" value=""></label>' : '') +
       (fullyPaid ? '<p class="notice">Dossier déjà entièrement payé.</p>' : '') +
       '<button type="button" class="secondary change-declaration">Changer de dossier</button>';
     amountInput.value = fullyPaid ? '' : remaining === null ? '' : Math.round(remaining);
@@ -150,74 +151,100 @@
     // Même déclaration + même montant = même opération : un nouvel essai réutilise l'identifiant, donc aucun doublon.
     const key = selected['ID DECLARATION'] + '|' + amount;
     if (!attempt || attempt.key !== key) attempt = { key, id: api.newRequestId() };
+    payButton.disabled = true;   // un double appui ne crée pas deux opérations
     try {
       const declaration = selected, requestId = attempt.id;
+      const waiting = await window.ACCAD_OFFLINE.pending();
+      if (waiting.some(item => item.status !== 'ERROR' && item.payload['ID DECLARATION'] === declaration['ID DECLARATION'])) {
+        throw new Error('Un paiement de ce dossier attend déjà la synchronisation. Synchronisez avant d’en saisir un autre.');
+      }
       const payload = { 'ID DECLARATION': declaration['ID DECLARATION'], ID_SERVICE: service, MONTANT: Number(amount), DESCRIPTION_RECU: receiptDescription, REQUEST_ID: requestId };
       const receipt = localReceipt(declaration, Number(amount), requestId);
       const payment = { NUMERO_RECU: receipt.numero, 'ID DECLARATION': declaration['ID DECLARATION'], ID_AGENT: window.ACCAD_SESSION.agent.ID_AGENT, ID_SERVICE: service, MONTANT: Number(amount), DATE: new Date().toISOString(), STATUT: 'EN_ATTENTE', __requestId: requestId, __receiptData: receipt };
       // L'opération est d'abord durablement enregistrée sur l'appareil. Le réseau ne bloque donc ni le reçu ni l'historique.
       await window.ACCAD_OFFLINE.enqueue({ id: requestId, createdAt: Date.now(), payload, localPayment: payment });
-      currentPending = { requestId, declarationId: declaration['ID DECLARATION'], amount: Number(amount), agent: window.ACCAD_SESSION.agent.ID_AGENT, service };
       data.paiements.push(payment);
       showReceipt(receipt);
       setStatus('Paiement enregistré sur cet appareil. Reçu et historique disponibles immédiatement; synchronisation en arrière-plan.');
       attempt = null; selected = null; filterInput.value = '';
       renderSelection(); renderResults(); renderHistory();
       flushQueue();
-    } catch (error) { setStatus(error.message, true); }
+    } catch (error) { setStatus(error.message, true); payButton.disabled = false; }
   });
 
   function localReceipt(declaration, amount, requestId) {
     const expected = tariffFor(declaration), paid = paidCents(declaration['ID DECLARATION']) / 100;
     const remaining = expected === null ? '' : Math.max(expected - paid - amount, 0);
-    const now = new Date(), stamp = now.toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-    return { numero: 'LOCAL-' + stamp + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
+    const stamp = window.AccadCore.formatTimestamp(new Date());
+    return { numero: 'LOCAL-' + stamp.replace('T', '') + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
       categorie: declaration.CATEGORIE || '', description: '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
       agent: window.ACCAD_SESSION.agent.ID_AGENT, dateHeure: stamp, site: SITE_PREFIX[service] || 'GUI', signature: '', statut: 'EN_ATTENTE' };
   }
 
-  function showReceipt(receipt) {
-    receipt = Object.assign({}, receipt, { agence: shortAgency(receipt && receipt.agence) });
-    const pending = receipt && receipt.statut === 'EN_ATTENTE';
-    receiptBox.innerHTML = '<p class="receipt-preview-label">' + (pending ? 'Aperçu provisoire · en attente de confirmation serveur' : 'Aperçu exact du reçu imprimé · papier 58 mm') + '</p><div class="receipt-print-preview">' + window.AccadReceipt.render(receipt, RECEIPT_OPTIONS) + '</div>' +
-      '<div class="actions receipt-actions"><button type="button" id="print-receipt"' + (pending ? ' disabled' : '') + '>' + (pending ? 'Impression après synchronisation' : 'Imprimer le reçu') + '</button></div>';
-    const button = $('#print-receipt');
-    if (!pending) button.addEventListener('click', () => window.AccadReceipt.print(receipt, RECEIPT_OPTIONS).catch(error => setStatus('Impression impossible : ' + error.message, true)));
-    receiptBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    button.focus({ preventScroll: true });
+  async function showReceipt(receipt) {
+    const sequence = ++showSequence;
+    shownNumber = receipt.numero;
+    const official = window.AccadReceipt.isPrintable(receipt);
+    receiptBox.classList.remove('muted');
+    receiptBox.innerHTML = '<p class="receipt-preview-label">' + (official ? 'Aperçu exact du reçu imprimé · papier 58 mm' : 'Aperçu non imprimable · synchronisation requise') + '</p><div class="receipt-preview"></div>' +
+      '<div class="actions receipt-actions"><button type="button" id="print-receipt" disabled>' + (official ? 'Imprimer le reçu' : 'Impression après synchronisation') + '</button></div>';
+    const holder = receiptBox.querySelector('.receipt-preview'), button = receiptBox.querySelector('#print-receipt');
     activatePanel('panel-receipt');
+    try {
+      const canvas = await window.AccadReceipt.show(receipt, holder, RECEIPT_OPTIONS);
+      if (sequence !== showSequence) return;
+      if (official) {
+        button.disabled = false;
+        button.addEventListener('click', () => window.AccadReceipt.print(canvas).catch(error => setStatus('Impression impossible : ' + error.message, true)));
+        button.focus({ preventScroll: true });
+      }
+      receiptBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (error) { setStatus('Reçu impossible à dessiner : ' + error.message, true); }
   }
 
   /* ---------- Historique de l'agent ---------- */
 
   function receiptFromPayment(payment) {
-    if (payment && payment.__receiptData) return payment.__receiptData;
+    if (!payment) return null;
+    if (payment.__receiptData) return payment.__receiptData;
     const declaration = data.declarations.find(r => r['ID DECLARATION'] === payment['ID DECLARATION']) || {};
-    const stored = data.recus.find(r => r.NUMERO_RECU === payment.NUMERO_RECU) || {};
+    const stored = data.recus.find(r => r.NUMERO_RECU === payment.NUMERO_RECU);
+    if (!payment.NUMERO_RECU || !stored) return null;
     const parsed = window.AccadCore.parsePayload(stored.QR_PAYLOAD || '');
-    if (!payment.NUMERO_RECU) return null;
-    const dateHeure = parsed.ok ? parsed.fields.T : window.AccadCore.formatTimestamp(new Date(payment.DATE));
+    const reste = stored.RESTE_RECU === undefined || stored.RESTE_RECU === null ? '' : stored.RESTE_RECU;
     return {
-      numero: payment.NUMERO_RECU, idDeclaration: payment['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: parsed.ok ? parsed.fields.M : payment.MONTANT,
-      categorie: declaration.CATEGORIE || '', description: stored.DESCRIPTION_RECU || '', agence: shortAgency(declaration.AGENCE), plaque: '', agent: payment.ID_AGENT, dateHeure: dateHeure,
-      site: SITE_PREFIX[String(payment.ID_SERVICE || service).toUpperCase()] || 'GUI', signature: parsed.ok ? parsed.S : '', partiel: !parsed.ok, reste: stored.RESTE_RECU || '', statut: 'ACTIF'
+      numero: payment.NUMERO_RECU, idDeclaration: payment['ID DECLARATION'], numeroE: declaration.NUMERO_E || '',
+      montant: parsed.ok ? parsed.fields.M : payment.MONTANT, montantAffiche: payment.MONTANT,
+      agent: payment.ID_AGENT, dateHeure: parsed.ok ? parsed.fields.T : window.AccadCore.formatTimestamp(new Date(payment.DATE)),
+      signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? stored.QR_PAYLOAD : '',
+      partiel: !parsed.ok && (reste === '' || Number(reste) > 0), reste: reste, statut: stored.STATUT || 'ACTIF'
     };
+  }
+
+  /* Paiements encore dans la file locale, avec leur état réel (en attente ou refusé). */
+  function mergePending(pending) {
+    pending.forEach(item => {
+      if (!item.localPayment || data.paiements.some(p => p.__requestId === item.id)) return;
+      const statut = item.status === 'ERROR' ? 'ERREUR' : 'EN_ATTENTE';
+      data.paiements.push(Object.assign({}, item.localPayment, { STATUT: statut,
+        __receiptData: Object.assign({}, item.localPayment.__receiptData, { statut: statut }) }));
+    });
   }
 
   function renderHistory() {
     const me = String(window.ACCAD_SESSION.agent.ID_AGENT).toUpperCase();
     const mine = data.paiements
-      .filter(p => ['CONFIRME', 'EN_ATTENTE'].includes(String(p.STATUT || '').toUpperCase()) && String(p.ID_AGENT || '').toUpperCase() === me &&
+      .filter(p => ['CONFIRME', 'EN_ATTENTE', 'ERREUR'].includes(String(p.STATUT || '').toUpperCase()) && String(p.ID_AGENT || '').toUpperCase() === me &&
         (service === 'GUICHET' || String(p.ID_SERVICE || '').toUpperCase() === service))
       .sort((a, b) => String(b.DATE).localeCompare(String(a.DATE)));
-    const today = mine.filter(p => todayKey(p.DATE) === todayKey(Date.now()));
+    const today = mine.filter(p => String(p.STATUT).toUpperCase() !== 'ERREUR' && todayKey(p.DATE) === todayKey(Date.now()));
     $('#today-total').textContent = money(today.reduce((sum, p) => sum + Number(p.MONTANT || 0), 0));
     $('#today-count').textContent = String(today.length);
     const list = $('#history-list');
     if (!mine.length) { list.innerHTML = '<p class="muted">Aucun paiement enregistré par vous dans cet espace.</p>'; return; }
     const shown = mine.slice(0, 25);
     list.innerHTML = shown.map((p, i) => '<div class="payment-history-row"><div><b>' + esc(p.NUMERO_RECU) + '</b><small>' + esc(p['ID DECLARATION']) + ' · ' +
-      esc(new Date(p.DATE).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })) + ' · ' + Math.round(Number(p.MONTANT || 0)) + ' USD</small></div>' +
+      esc(new Date(p.DATE).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })) + ' · ' + Math.round(Number(p.MONTANT || 0)) + ' USD' + (p.STATUT === 'EN_ATTENTE' ? ' · EN ATTENTE' : p.STATUT === 'ERREUR' ? ' · REFUSÉ PAR LE SERVEUR' : '') + '</small></div>' +
       '<button type="button" data-i="' + i + '">Voir / imprimer</button></div>').join('');
     list.querySelectorAll('[data-i]').forEach(button => button.addEventListener('click', () => {
       const receipt = receiptFromPayment(shown[Number(button.dataset.i)]);
@@ -234,15 +261,8 @@
       const pending = await window.ACCAD_OFFLINE.pending().catch(() => []);
       const pendingIds = new Set(pending.map(item => item.id));
       data.paiements = data.paiements.filter(p => !p.__requestId || pendingIds.has(p.__requestId));
-      pending.forEach(item => { if (item.localPayment && !data.paiements.some(p => p.__requestId === item.id)) data.paiements.push(item.localPayment); });
+      mergePending(pending);
       await window.ACCAD_OFFLINE.save(service, data);
-      if (currentPending) {
-        const confirmed = data.paiements.find(p => String(p['ID DECLARATION']) === String(currentPending.declarationId) &&
-          String(p.ID_AGENT || '').toUpperCase() === String(currentPending.agent).toUpperCase() &&
-          String(p.ID_SERVICE || '').toUpperCase() === String(currentPending.service).toUpperCase() &&
-          String(p.STATUT || '').toUpperCase() === 'CONFIRME' && Number(p.MONTANT || 0) === currentPending.amount);
-        if (confirmed) { const official = receiptFromPayment(confirmed); if (official) { currentPending = null; showReceipt(official); } }
-      }
       renderResults(); renderHistory();
       if (selected) {   // le solde a pu changer
         selected = data.declarations.find(r => r['ID DECLARATION'] === selected['ID DECLARATION']) || selected;
@@ -254,24 +274,37 @@
     }
   }
 
-  async function flushQueue() {
+  let flushing = null, flushAgain = false;
+  function flushQueue() {
+    if (flushing) { flushAgain = true; return flushing; }
+    flushing = runFlush().catch(error => setStatus(error.message, true)).then(() => {
+      flushing = null;
+      if (flushAgain) { flushAgain = false; return flushQueue(); }
+    });
+    return flushing;
+  }
+
+  async function runFlush() {
     await window.ACCAD_OFFLINE.flush(api, service, async (item, response) => {
-      const index = data.paiements.findIndex(p => p.__requestId === item.id);
-      if (index >= 0) data.paiements[index] = response.payment;
-      else if (response.payment) data.paiements.push(response.payment);
-      if (response.receiptData) {
-        const matched = data.paiements.find(p => p.NUMERO_RECU === response.payment?.NUMERO_RECU);
-        if (matched) matched.__receiptData = response.receiptData;
-        currentPending = null;
-        showReceipt(response.receiptData);
-      }
+      const payment = response.payment;
+      const official = response.receiptData && Object.assign({}, response.receiptData,
+        { montantAffiche: payment && payment.MONTANT, qrPayload: response.qrPayload || '' });
+      data.paiements = data.paiements.filter(p => p.__requestId !== item.id && !(payment && p.NUMERO_RECU === payment.NUMERO_RECU));
+      if (payment) data.paiements.push(Object.assign({}, payment, official ? { __receiptData: official } : {}));
       await window.ACCAD_OFFLINE.save(service, data);
       renderHistory();
-      setStatus('Paiement synchronisé en arrière-plan.');
+      setStatus('Paiement synchronisé. Reçu officiel disponible.');
+      if (official) await showReceipt(official);
     }, async (item, error) => {
-      if (error.code === 'RESEAU') return;
-      const index = data.paiements.findIndex(p => p.__requestId === item.id);
-      if (index >= 0) data.paiements[index].STATUT = 'ERREUR';
+      if (window.ACCAD_OFFLINE.isRetryable(error)) return;
+      const entry = data.paiements.find(p => p.__requestId === item.id);
+      if (entry) {
+        entry.STATUT = 'ERREUR';
+        if (entry.__receiptData) {
+          entry.__receiptData = Object.assign({}, entry.__receiptData, { statut: 'ERREUR' });
+          if (shownNumber === entry.__receiptData.numero) showReceipt(entry.__receiptData);
+        }
+      }
       renderHistory();
       setStatus('Le serveur a refusé le paiement en attente : ' + error.message, true);
     });
@@ -298,7 +331,7 @@
     const cached = await window.ACCAD_OFFLINE.load(service).catch(() => null);
     if (cached) { data = cached; }
     const pending = await window.ACCAD_OFFLINE.pending().catch(() => []);
-    pending.forEach(item => { if (item.localPayment && !data.paiements.some(p => p.__requestId === item.id)) data.paiements.push(item.localPayment); });
+    mergePending(pending);
     if (cached || pending.length) { renderResults(); renderHistory(); setStatus('Données locales chargées. Synchronisation en arrière-plan…'); }
     flushQueue();
     refresh();

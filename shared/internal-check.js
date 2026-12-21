@@ -21,7 +21,7 @@
     write(STORE, {
       syncedAt: Date.now(),
       recus: (d.recus || []).map(r => ({ NUMERO_RECU: r.NUMERO_RECU, 'ID DECLARATION': r['ID DECLARATION'], STATUT: r.STATUT, ID_PAIEMENT: r.ID_PAIEMENT })),
-      paiements: (d.paiements || []).map(p => ({ ID_PAIEMENT: p.ID_PAIEMENT, NUMERO_RECU: p.NUMERO_RECU, MONTANT: p.MONTANT, STATUT: p.STATUT })),
+      paiements: (d.paiements || []).map(p => ({ 'ID DECLARATION': p['ID DECLARATION'], ID_PAIEMENT: p.ID_PAIEMENT, NUMERO_RECU: p.NUMERO_RECU, MONTANT: p.MONTANT, STATUT: p.STATUT })),
       declarations: (d.declarations || []).map(r => ({ 'ID DECLARATION': r['ID DECLARATION'], STATUT_PAIEMENT: r.STATUT_PAIEMENT, NUMERO_E: r.NUMERO_E }))
     });
   });
@@ -37,7 +37,11 @@
     const receipt = (data.recus || []).find(r => String(r.NUMERO_RECU).toUpperCase() === number);
     if (!receipt) { show('bad', '<b>Reçu absent des données synchronisées.</b><br>Synchronisez puis réessayez. S’il est toujours absent, ne délivrez pas le bon.'); return; }
     const payment = (data.paiements || []).find(p => p.ID_PAIEMENT === receipt.ID_PAIEMENT);
-    if (parsed.ok && (receipt['ID DECLARATION'] !== parsed.fields.D || !payment || Math.round(Number(payment.MONTANT) * 100) !== Math.round(Number(parsed.fields.M) * 100))) {
+    // Le QR final porte le montant TOTAL du dossier (plusieurs paiements possibles) : même règle que le serveur.
+    const cents = value => Math.round(Number(value) * 100);
+    const total = (data.paiements || []).filter(p => p['ID DECLARATION'] === receipt['ID DECLARATION'] && String(p.STATUT).toUpperCase() === 'CONFIRME')
+      .reduce((sum, p) => sum + cents(p.MONTANT), 0);
+    if (parsed.ok && (receipt['ID DECLARATION'] !== parsed.fields.D || !payment || (cents(payment.MONTANT) !== cents(parsed.fields.M) && total !== cents(parsed.fields.M)))) {
       show('bad', '<b>QR incohérent avec les données du reçu.</b><br>Ne délivrez pas le bon.'); return;
     }
     if (String(receipt.STATUT).toUpperCase() !== 'ACTIF' || !payment || String(payment.STATUT).toUpperCase() !== 'CONFIRME') {

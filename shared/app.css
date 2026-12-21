@@ -25,3 +25,6 @@
 .scan-frame{width:100%;max-height:60vh;border-radius:12px;background:#000;margin-top:10px}
 .notice.warn{background:#fff8df;border-color:#d4a000;color:#7a5a00}
 .verify-log b.ok{color:#17633a}.verify-log b.warn{color:#8b6500}.verify-log b.bad{color:#a42b2b}
+
+/* Aperçu du reçu : le canvas imprimé, affiché à l'écran */
+.receipt-canvas{display:block;width:100%;max-width:400px;height:auto;margin:0 auto;background:#fff;border:1px solid #d7dce2}

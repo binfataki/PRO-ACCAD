@@ -22,10 +22,15 @@
     if (!receipt) { result.insertAdjacentHTML('afterend', '<section id="verified-receipt" class="panel"><p class="notice error">Ce reçu n’est pas présent dans la base synchronisée.</p></section>'); return; }
     if (window.AccadReceipt && window.AccadCore) {
       const parsed = window.AccadCore.parsePayload(receipt.QR_PAYLOAD || raw || ''), fields = parsed.ok ? parsed.fields : {};
-      const view = { numero: receipt.NUMERO_RECU, idDeclaration: receipt['ID DECLARATION'], numeroE: declaration?.NUMERO_E || '', montant: payment?.MONTANT || fields.M || 0,
-        categorie: declaration?.CATEGORIE || '', description: receipt.DESCRIPTION_RECU || '', reste: receipt.RESTE_RECU || '', agence: declaration?.AGENCE || '', plaque: '', agent: payment?.ID_AGENT || '',
-        dateHeure: fields.T || receipt.DATE || new Date().toISOString(), site: ({'617B001':'AMI','617B002':'JOK','617B000':'HEX','GUICHET':'GUI'})[payment?.ID_SERVICE] || 'GUI', signature: fields.S || '', statut: 'ACTIF' };
-      result.insertAdjacentHTML('afterend', '<section id="verified-receipt" class="panel"><h2>Reçu vérifié</h2><p class="receipt-preview-label">Aperçu exact du reçu imprimé · papier 58 mm</p><div class="receipt-print-preview">' + window.AccadReceipt.render(view, {logoUrl: '../assets/receipt-logo-58mm-compact.png', cssUrls: ['../shared/receipt.css', '../shared/receipt-thermal.css']}) + '</div></section>');
+      const reste = receipt.RESTE_RECU === undefined || receipt.RESTE_RECU === null ? '' : receipt.RESTE_RECU;
+      const view = { numero: receipt.NUMERO_RECU, idDeclaration: receipt['ID DECLARATION'], numeroE: declaration?.NUMERO_E || '',
+        montant: fields.M || payment?.MONTANT || 0, montantAffiche: payment?.MONTANT ?? fields.M ?? 0, agent: payment?.ID_AGENT || '',
+        dateHeure: fields.T || window.AccadCore.formatTimestamp(new Date(receipt.DATE || Date.now())),
+        signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? (receipt.QR_PAYLOAD || raw) : '',
+        partiel: Number(reste) > 0 || String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PARTIEL', reste: reste, statut: receipt.STATUT || 'ACTIF' };
+      result.insertAdjacentHTML('afterend', '<section id="verified-receipt" class="panel"><h2>Reçu enregistré</h2><div class="receipt-preview"></div></section>');
+      window.AccadReceipt.show(view, document.querySelector('#verified-receipt .receipt-preview'), { logoUrl: '../assets/receipt-logo-58mm-compact.png' })
+        .catch(error => setStatus('Reçu impossible à dessiner : ' + error.message, true));
     }
   }
 
@@ -59,7 +64,7 @@
     NON_CONFIRME:     { tone: 'bad',  title: 'PAIEMENT NON CONFIRMÉ',  text: 'Le paiement lié à ce reçu n’est pas confirmé.' }
   };
 
-  function render(response, shown) {
+  function render(response, shown, scanned) {
     const outcome = OUTCOMES[response.result] || { tone: 'bad', title: String(response.result || 'RÉSULTAT INCONNU'), text: 'Refusez ce reçu et prévenez un administrateur.' };
     const details = response.details || {}, stored = details.receipt || response.receipt || {};
     let extra = '';
@@ -69,7 +74,7 @@
       extra = '<p>Reçu <b>' + esc(stored.NUMERO_RECU) + '</b><br>' + esc(stored['ID DECLARATION'] || '') + '</p>';
     }
     result.innerHTML = '<div class="result-card ' + outcome.tone + '" role="status"><h2>' + esc(outcome.title) + '</h2><p>' + esc(outcome.text) + '</p>' + extra + '<button type="button" class="secondary" id="view-verified-receipt">Voir le reçu</button></div>';
-    document.querySelector('#view-verified-receipt').onclick = () => showReceipt(shown, {...readCache(), recus: stored.NUMERO_RECU ? [stored, ...(readCache().recus || []).filter(r => r.NUMERO_RECU !== stored.NUMERO_RECU)] : (readCache().recus || [])});
+    document.querySelector('#view-verified-receipt').onclick = () => showReceipt(scanned || shown, {...readCache(), recus: stored.NUMERO_RECU ? [stored, ...(readCache().recus || []).filter(r => r.NUMERO_RECU !== stored.NUMERO_RECU)] : (readCache().recus || [])});
     recent.unshift({ at: new Date(), label: shown, title: outcome.title, tone: outcome.tone });
     log.innerHTML = recent.slice(0, 10).map(r => '<li><span>' + esc(r.at.toLocaleTimeString('fr-FR')) + ' · ' + esc(r.label) + '</span><b class="' + r.tone + '">' + esc(r.title) + '</b></li>').join('');
     if (navigator.vibrate) navigator.vibrate(outcome.tone === 'ok' ? 80 : [120, 60, 120]);
@@ -87,16 +92,16 @@
       const payment = (cacheData.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(local.NUMERO_RECU || ''));
       const declaration = (cacheData.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(local['ID DECLARATION'] || ''));
       const valid = String(local.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE';
-      render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, value);
+      render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, value, value);
       setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Reçu non conforme dans la copie locale.', !valid); input.value = ''; return;
     }
     try {
       const response = await busy(form.querySelector('button[type="submit"]'), 'Vérification…', () => request);
-      render(response, isQr ? (window.AccadCore.parsePayload(value).fields || {}).R || 'QR' : value.toUpperCase());
+      render(response, isQr ? (window.AccadCore.parsePayload(value).fields || {}).R || 'QR' : value.toUpperCase(), value);
       setStatus('');
     } catch (error) {
       const cached = cacheData, receipt = cachedReceipt(value, cached), payment = receipt && (cached.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(receipt.NUMERO_RECU || '')), declaration = receipt && (cached.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(receipt['ID DECLARATION'] || ''));
-      if (receipt) { const valid = String(receipt.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE'; render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt}}, value); setStatus(valid ? 'Reçu conforme hors connexion.' : 'Reçu non conforme hors connexion.', !valid); }
+      if (receipt) { const valid = String(receipt.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE'; render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt}}, value, value); setStatus(valid ? 'Reçu conforme hors connexion.' : 'Reçu non conforme hors connexion.', !valid); }
       else { result.innerHTML = ''; setStatus(error.message, true); }
     }
     input.value = '';
