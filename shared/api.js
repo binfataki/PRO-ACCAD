@@ -49,6 +49,29 @@
     set(value) { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(value)); },
     clear() { sessionStorage.removeItem(STORAGE_KEY); }
   };
+  let reauthPromise = null;
+
+  async function ensureOnlineSession() {
+    const current = session.get();
+    if (!current || !current.offline || navigator.onLine === false || !window.ACCAD_OFFLINE) return;
+    if (reauthPromise) return reauthPromise;
+    const scope = document.body.dataset.service || document.body.dataset.location || current.offlineScope || '';
+    reauthPromise = (async () => {
+      const cached = await window.ACCAD_OFFLINE.getAgent(scope, current.agent.ID_AGENT).catch(() => null);
+      if (!cached || !cached.CODE) throw Object.assign(new Error('Connexion locale expirée : reconnectez-vous.'), { code: 'SESSION_INVALIDE' });
+      try {
+        const result = await request('auth.login', { ID_AGENT: current.agent.ID_AGENT, CODE: cached.CODE, ID_SERVICE: scope });
+        const fresh = { token: result.session.token, expiresAt: result.session.expiresAt, agent: result.agent, role: result.role, services: result.services, offline: false, offlineScope: scope };
+        session.set(fresh); window.ACCAD_SESSION = fresh;
+        return fresh;
+      } catch (error) {
+        session.clear();
+        window.dispatchEvent(new CustomEvent('accad:session-expired'));
+        throw error;
+      } finally { reauthPromise = null; }
+    })();
+    return reauthPromise;
+  }
 
   function newRequestId() {
     const bytes = new Uint8Array(12);
@@ -61,6 +84,7 @@
   }
 
   async function request(action, payload) {
+    if (action !== 'auth.login') await ensureOnlineSession();
     const body = Object.assign({ action }, payload || {});
     const current = session.get();
     if (action !== 'auth.login' && current) body.SESSION_TOKEN = current.token;

@@ -159,7 +159,7 @@
         throw new Error('Un paiement de ce dossier attend déjà la synchronisation. Synchronisez avant d’en saisir un autre.');
       }
       const payload = { 'ID DECLARATION': declaration['ID DECLARATION'], ID_SERVICE: service, MONTANT: Number(amount), DESCRIPTION_RECU: receiptDescription, REQUEST_ID: requestId };
-      const receipt = localReceipt(declaration, Number(amount), requestId);
+      const receipt = localReceipt(declaration, Number(amount), requestId, receiptDescription);
       const payment = { NUMERO_RECU: receipt.numero, 'ID DECLARATION': declaration['ID DECLARATION'], ID_AGENT: window.ACCAD_SESSION.agent.ID_AGENT, ID_SERVICE: service, MONTANT: Number(amount), DATE: new Date().toISOString(), STATUT: 'EN_ATTENTE', __requestId: requestId, __receiptData: receipt };
       // L'opération est d'abord durablement enregistrée sur l'appareil. Le réseau ne bloque donc ni le reçu ni l'historique.
       await window.ACCAD_OFFLINE.enqueue({ id: requestId, createdAt: Date.now(), payload, localPayment: payment });
@@ -172,12 +172,12 @@
     } catch (error) { setStatus(error.message, true); payButton.disabled = false; }
   });
 
-  function localReceipt(declaration, amount, requestId) {
+  function localReceipt(declaration, amount, requestId, description) {
     const expected = tariffFor(declaration), paid = paidCents(declaration['ID DECLARATION']) / 100;
     const remaining = expected === null ? '' : Math.max(expected - paid - amount, 0);
     const stamp = window.AccadCore.formatTimestamp(new Date());
     return { numero: 'LOCAL-' + stamp.replace('T', '') + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
-      categorie: declaration.CATEGORIE || '', description: '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
+      categorie: declaration.CATEGORIE || '', description: description || '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
       agent: window.ACCAD_SESSION.agent.ID_AGENT, dateHeure: stamp, site: SITE_PREFIX[service] || 'GUI', signature: '', statut: 'EN_ATTENTE' };
   }
 
@@ -186,18 +186,15 @@
     shownNumber = receipt.numero;
     const official = window.AccadReceipt.isPrintable(receipt);
     receiptBox.classList.remove('muted');
-    receiptBox.innerHTML = '<p class="receipt-preview-label">' + (official ? 'Aperçu exact du reçu imprimé · papier 58 mm' : 'Aperçu non imprimable · synchronisation requise') + '</p><div class="receipt-preview"></div>' +
-      '<div class="actions receipt-actions"><button type="button" id="print-receipt" disabled>' + (official ? 'Imprimer le reçu' : 'Impression après synchronisation') + '</button></div>';
+    receiptBox.innerHTML = '<p class="receipt-preview-label">' + (official ? (receipt.statut === 'EN_ATTENTE' ? 'Reçu local · synchronisation en arrière-plan' : 'Aperçu du reçu imprimé · papier 58 mm') : 'Aperçu du reçu') + '</p><div class="receipt-preview"></div>' +
+      '<div class="actions receipt-actions"><button type="button" id="print-receipt">Imprimer le reçu</button></div>';
     const holder = receiptBox.querySelector('.receipt-preview'), button = receiptBox.querySelector('#print-receipt');
     activatePanel('panel-receipt');
     try {
       const canvas = await window.AccadReceipt.show(receipt, holder, RECEIPT_OPTIONS);
       if (sequence !== showSequence) return;
-      if (official) {
-        button.disabled = false;
-        button.addEventListener('click', () => window.AccadReceipt.print(canvas).catch(error => setStatus('Impression impossible : ' + error.message, true)));
-        button.focus({ preventScroll: true });
-      }
+      button.addEventListener('click', () => window.AccadReceipt.print(canvas).catch(error => setStatus('Impression impossible : ' + error.message, true)));
+      button.focus({ preventScroll: true });
       receiptBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) { setStatus('Reçu impossible à dessiner : ' + error.message, true); }
   }
@@ -215,7 +212,8 @@
     return {
       numero: payment.NUMERO_RECU, idDeclaration: payment['ID DECLARATION'], numeroE: declaration.NUMERO_E || '',
       montant: parsed.ok ? parsed.fields.M : payment.MONTANT, montantAffiche: payment.MONTANT,
-      agent: payment.ID_AGENT, dateHeure: parsed.ok ? parsed.fields.T : window.AccadCore.formatTimestamp(new Date(payment.DATE)),
+      agence: shortAgency(declaration.AGENCE || stored.AGENCE || ''), categorie: declaration.CATEGORIE || stored.CATEGORIE || '', description: stored.DESCRIPTION_RECU || '',
+      agent: payment.ID_AGENT, site: SITE_PREFIX[String(payment.ID_SERVICE || service).toUpperCase()] || 'GUI', dateHeure: parsed.ok ? parsed.fields.T : window.AccadCore.formatTimestamp(new Date(payment.DATE)),
       signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? stored.QR_PAYLOAD : '',
       partiel: !parsed.ok && (reste === '' || Number(reste) > 0), reste: reste, statut: stored.STATUT || 'ACTIF'
     };

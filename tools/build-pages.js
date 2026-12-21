@@ -29,7 +29,9 @@ const head = (title) => `<!doctype html>
 <title>${title}</title>
 </head>`;
 
-const core = ['config', 'api', 'ui', 'session'].map(f => `<script src="../shared/${f}.js?v=8"></script>`).join('\n');
+// Le magasin local doit être chargé avant session.js : une connexion hors ligne
+// doit pouvoir vérifier l'agent dans IndexedDB sans appeler l'API.
+const core = ['config', 'api', 'ui', 'offline-store', 'session'].map(f => `<script src="../shared/${f}.js?v=9"></script>`).join('\n');
 
 function paymentPage(p) {
   return `${head('ACCAD TRACE PRO · Paiement ' + p.label)}
@@ -79,16 +81,15 @@ function paymentPage(p) {
 </section>
 </main>
 ${core}
-<script src="../shared/vendor/qrcode-generator.js?v=8"></script>
-<script src="../shared/accad-core.js?v=8"></script>
-<script src="../shared/accad-qr.js?v=8"></script>
-<script src="../shared/accad-receipt.js?v=8"></script>
-<script src="../shared/vendor/jsQR.js?v=8"></script>
-<script src="../shared/accad-scanner.js?v=8"></script>
-<script src="../shared/offline-store.js?v=8"></script>
-<script src="../shared/payment.js?v=8"></script>
-<script src="../shared/deposit.js?v=8"></script>
-<script src="../shared/internal-check.js?v=8"></script>
+<script src="../shared/vendor/qrcode-generator.js?v=9"></script>
+<script src="../shared/accad-core.js?v=9"></script>
+<script src="../shared/accad-qr.js?v=9"></script>
+<script src="../shared/accad-receipt.js?v=9"></script>
+<script src="../shared/vendor/jsQR.js?v=9"></script>
+<script src="../shared/accad-scanner.js?v=9"></script>
+<script src="../shared/payment.js?v=9"></script>
+<script src="../shared/deposit.js?v=9"></script>
+<script src="../shared/internal-check.js?v=9"></script>
 </body>
 </html>
 `;
@@ -113,14 +114,13 @@ function verificationPage(v) {
 <section class="panel"><h2>Contrôles de cette séance</h2><ul id="log" class="verify-log"></ul></section>
 </main>
 ${core}
-<script src="../shared/vendor/qrcode-generator.js?v=8"></script>
-<script src="../shared/accad-core.js?v=8"></script>
-<script src="../shared/accad-qr.js?v=8"></script>
-<script src="../shared/accad-receipt.js?v=8"></script>
-<script src="../shared/vendor/jsQR.js?v=8"></script>
-<script src="../shared/accad-scanner.js?v=8"></script>
-<script src="../shared/offline-store.js?v=8"></script>
-<script src="../shared/verification.js?v=8"></script>
+<script src="../shared/vendor/qrcode-generator.js?v=9"></script>
+<script src="../shared/accad-core.js?v=9"></script>
+<script src="../shared/accad-qr.js?v=9"></script>
+<script src="../shared/accad-receipt.js?v=9"></script>
+<script src="../shared/vendor/jsQR.js?v=9"></script>
+<script src="../shared/accad-scanner.js?v=9"></script>
+<script src="../shared/verification.js?v=9"></script>
 </body>
 </html>
 `;
@@ -140,7 +140,7 @@ function write(dir, files) {
   fs.mkdirSync(path.join(root, dir), { recursive: true });
   Object.keys(files).forEach(name => fs.writeFileSync(path.join(root, dir, name), files[name]));
 }
-const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js?v=8');\n";
+const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js?v=9');\n";
 
 PAYMENT.forEach(p => write(p.dir, { 'index.html': paymentPage(p), 'manifest.json': manifest('ACCAD TRACE PRO · Paiement ' + p.label, 'Paiement ' + p.label), 'sw.js': sw }));
 VERIFICATION.forEach(v => write(v.dir, { 'index.html': verificationPage(v), 'manifest.json': manifest('ACCAD TRACE PRO · Vérification ' + v.label, 'Vérif. ' + v.label), 'sw.js': sw }));

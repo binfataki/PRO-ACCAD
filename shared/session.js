@@ -20,13 +20,30 @@
   gate.className = 'panel auth-gate';
   gate.innerHTML = '<div class="auth-card"><h1>Connexion</h1>' +
     '<p class="muted">Identifiez-vous pour utiliser cet espace ACCAD TRACE PRO.</p>' +
-    '<form id="auth-form"><label class="field">ID agent<input name="agentId" autocomplete="username" autocapitalize="characters" required></label>' +
-    '<label class="field">Code agent<input name="agentCode" type="password" inputmode="numeric" autocomplete="current-password" required></label>' +
+    '<form id="auth-form" autocomplete="off"><label class="field">ID agent<input name="agentId" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>' +
+    '<label class="field">Code agent<input name="agentCode" type="password" inputmode="numeric" autocomplete="off" required></label>' +
     '<button>Se connecter</button><div data-auth-status></div></form></div>';
   main.parentNode.insertBefore(gate, main);
   const authStatus = gate.querySelector('[data-auth-status]');
 
   function showError(message) { authStatus.className = 'notice error'; authStatus.textContent = message; }
+
+  function localSession(agent, serviceScope) {
+    const id = String(agent.ID_AGENT || '').trim().toUpperCase();
+    const scopeValue = String(serviceScope || '').toUpperCase();
+    return { token: '', offline: true, expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(),
+      agent: { ID_AGENT: id, NOM: agent.NOM || id, TELEPHONE: agent.TELEPHONE || '', STATUT: agent.STATUT || 'ACTIF' },
+      _cachedCode: String(agent.CODE || ''),
+      role: /^ADM/i.test(id) ? 'ADMIN' : 'AGENT', services: agent.services || [], offlineScope: scopeValue };
+  }
+
+  async function tryOfflineLogin(id, code) {
+    if (!window.ACCAD_OFFLINE || !id || !code) return null;
+    const cached = await window.ACCAD_OFFLINE.getAgent(scope, id).catch(() => null);
+    if (!cached || String(cached.STATUT || '').toUpperCase() !== 'ACTIF') return null;
+    if (String(cached.CODE || '') !== String(code)) return null;
+    return localSession(cached, scope);
+  }
 
   function enter(session) {
     if (adminOnly && session.role !== 'ADMIN') {
@@ -56,9 +73,18 @@
     const form = event.currentTarget, button = form.querySelector('button');
     authStatus.className = 'notice'; authStatus.textContent = 'Connexion…'; button.disabled = true;
     try {
-      // Le code n'est envoyé qu'ici, une seule fois ; ensuite seul le jeton de session est conservé.
-      const result = await api.request('auth.login', { ID_AGENT: form.elements.agentId.value.trim(), CODE: form.elements.agentCode.value.trim(), ID_SERVICE: scope });
-      const session = { token: result.session.token, expiresAt: result.session.expiresAt, agent: result.agent, role: result.role, services: result.services };
+      const id = form.elements.agentId.value.trim(), code = form.elements.agentCode.value.trim();
+      let session;
+      if (navigator.onLine === false) {
+        session = await tryOfflineLogin(id, code);
+        if (!session) throw new Error('Identifiant ou code absent du cache local. Synchronisez d’abord lorsque le réseau est disponible.');
+      } else {
+        // En ligne, on confirme l’identifiant avec le serveur puis on conserve
+        // dans le cache les comptes autorisés pour les prochaines connexions hors ligne.
+        const result = await api.request('auth.login', { ID_AGENT: id, CODE: code, ID_SERVICE: scope });
+        session = { token: result.session.token, expiresAt: result.session.expiresAt, agent: result.agent, role: result.role, services: result.services, offline: false, offlineScope: scope };
+        if (window.ACCAD_OFFLINE) await window.ACCAD_OFFLINE.saveAgents(scope, [{ ...result.agent, CODE: code, services: result.services, STATUT: result.agent.STATUT || 'ACTIF' }]).catch(() => {});
+      }
       api.session.set(session);
       form.elements.agentCode.value = '';
       authStatus.textContent = '';
@@ -72,6 +98,22 @@
 
   // Une session expirée en cours d'utilisation ramène à l'écran de connexion.
   window.addEventListener('accad:session-expired', () => location.reload());
+
+  // Une synchronisation peut révéler un changement d'identifiant, de code,
+  // de statut ou d'affectation. Les opérations déjà en attente restent dans
+  // IndexedDB, mais l'accès à cette PWA est immédiatement fermé.
+  window.addEventListener('accad:sync-success', event => {
+    const current = api.session.get(), list = (event.detail || {}).offlineAgents || [];
+    if (!current || !list.length) return;
+    const found = list.find(a => String(a.ID_AGENT || '').toUpperCase() === String(current.agent.ID_AGENT || '').toUpperCase());
+    const assigned = found && Array.isArray(found.services) ? found.services.some(s => String(s.ID_SERVICE || s).toUpperCase() === String(scope || '').toUpperCase()) : true;
+    if (!found || String(found.STATUT || '').toUpperCase() !== 'ACTIF' || !assigned ||
+        (current.offline && current._cachedCode && String(found.CODE || '') !== String(current._cachedCode))) {
+      api.session.clear();
+      window.dispatchEvent(new CustomEvent('accad:credentials-changed'));
+      location.reload();
+    }
+  });
 
   const saved = api.session.get();
   if (saved) enter(saved);

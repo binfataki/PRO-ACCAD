@@ -39,11 +39,19 @@
     catch (_) { return ''; }
   }
 
-  function isPrintable(r) { return isSynced(r) && (isPartial(r) || payloadOf(r) !== ''); }
+  // Un reçu local doit être visible et imprimable immédiatement. La synchronisation
+  // ajoute seulement le QR officiel au reçu final ; elle ne bloque jamais l'aperçu.
+  function isPrintable(r) { return Boolean(r && r.numero) && String(r.statut || '').toUpperCase() !== 'ERREUR'; }
 
   function amountText(value) {
     try { return Core.formatAmount(value) + ' USD'; }
     catch (_) { return Number(value || 0).toFixed(2) + ' USD'; }
+  }
+
+  function shortAgency(value) {
+    var s = String(value || '—').trim(), key = s.toUpperCase();
+    var map = { 'GREEN TRANSPORT LOGISTICS': 'GTL', 'JCL SERVICES': 'JCL', 'KGF SOLUTION': 'KGF', 'TANGANYKA FREIGHT': 'TANGANYKA' };
+    return map[key] || s;
   }
 
   /** Dessine le reçu et retourne la hauteur utilisée. */
@@ -92,11 +100,16 @@
     y += 4; dashed();
 
     var t = String(r.dateHeure || '');
+    var category = String(r.categorie || '').trim().toUpperCase();
+    row('AGENCE', shortAgency(r.agence));
     row('ID DÉCLARATION', r.idDeclaration);
     row('N° E', r.numeroE);
+    row('CATÉGORIE', r.categorie);
+    if (category === 'HOMOGENE' && String(r.description || '').trim()) row('DESCRIPTION', String(r.description).trim());
     row('MONTANT', amountText(r.montantAffiche !== undefined && r.montantAffiche !== null && r.montantAffiche !== '' ? r.montantAffiche : r.montant), 31);
     if (partial) row('RESTE À PAYER', r.reste === '' || r.reste === undefined || r.reste === null ? 'tarif non défini' : amountText(r.reste), 24);
     row('AGENT', r.agent);
+    row('SITE', Core.SITES[r.site] || r.site);
     row('DATE', Core.displayDateTime(t) || t);
     dashed();
 
@@ -160,7 +173,7 @@
   function print(canvas) {
     return new Promise(function (resolve, reject) {
       if (!canvas || !canvas.accadReceipt || !isPrintable(canvas.accadReceipt)) {
-        reject(new Error('Le reçu officiel n’est pas encore disponible. Impression bloquée.'));
+        reject(new Error('Le reçu n’est pas disponible pour l’impression.'));
         return;
       }
       var src = canvas.toDataURL('image/png');

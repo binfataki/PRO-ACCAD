@@ -11,6 +11,7 @@
   'use strict';
 
   var VERSION = 'AT1';
+  var EXTENDED_VERSION = 'AT2';
   var SIGNATURE_BYTES = 12;            // 96 bits -> 20 caractères base32
   var MAX_PAYLOAD_LENGTH = 160;
   var UTC_OFFSET_MINUTES = 120;        // Nord-Kivu : CAT = UTC+2, sans heure d'été
@@ -27,6 +28,8 @@
   var RE_M = /^\d{1,7}\.\d{2}$/;
   var RE_T = /^\d{8}T\d{6}$/;
   var RE_S = /^[A-Z2-7]{20}$/;
+  var RE_A = /^[A-Za-z0-9_-]{1,24}$/;
+  var RE_E = /^[0-9]{1,20}$/;
 
   function pad(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
 
@@ -68,7 +71,7 @@
   /** Valide et normalise les 4 champs signés. Lève une Error avec un code. */
   function normalizeFields(f) {
     var out = {
-      R: String(f.R || '').trim(),
+      R: String(f.R || '').trim(), A: String(f.A || '').trim(), E: String(f.E || '').trim(), P: String(f.P || '').trim(),
       D: String(f.D || '').trim(),
       M: formatAmount(f.M),
       T: String(f.T || '').trim()
@@ -76,11 +79,13 @@
     if (!RE_R.test(out.R)) throw new Error('NUMERO_RECU_INVALIDE');
     if (!RE_D.test(out.D)) throw new Error('ID_DECLARATION_INVALIDE');
     if (!RE_T.test(out.T)) throw new Error('DATE_INVALIDE');
+    if (out.A || out.E || out.P) { if (!RE_A.test(out.A) || !RE_E.test(out.E) || out.P !== 'F') throw new Error('QR_FINAL_INVALIDE'); }
     return out;
   }
 
-  /** Chaîne canonique signée : AT1|R|D|M|T (valeurs sans « | », garanti par les regex). */
+  /** Chaîne canonique signée. AT2 ajoute agence, N°E et statut final au QR. */
   function canonical(f) {
+    if (f.A || f.E || f.P) return EXTENDED_VERSION + '|' + f.R + '|' + f.A + '|' + f.E + '|' + f.D + '|' + f.M + '|' + f.T + '|' + f.P;
     return VERSION + '|' + f.R + '|' + f.D + '|' + f.M + '|' + f.T;
   }
 
@@ -110,6 +115,7 @@
   function buildPayload(fields, signature) {
     var f = normalizeFields(fields);
     if (!RE_S.test(String(signature))) throw new Error('SIGNATURE_INVALIDE');
+    if (f.A || f.E || f.P) return EXTENDED_VERSION + '|R:' + f.R + '|A:' + f.A + '|E:' + f.E + '|D:' + f.D + '|M:' + f.M + '|T:' + f.T + '|P:' + f.P + '|S:' + signature;
     return VERSION + '|R:' + f.R + '|D:' + f.D + '|M:' + f.M + '|T:' + f.T + '|S:' + signature;
   }
 
@@ -121,20 +127,21 @@
     var s = String(text == null ? '' : text).trim();
     if (!s || s.length > MAX_PAYLOAD_LENGTH) return { ok: false, code: 'FORMAT_INVALIDE' };
     var parts = s.split('|');
-    if (parts[0] !== VERSION) {
+    if (parts[0] !== VERSION && parts[0] !== EXTENDED_VERSION) {
       return { ok: false, code: /^AT\d+$/.test(parts[0]) ? 'VERSION_NON_SUPPORTEE' : 'FORMAT_INVALIDE' };
     }
-    if (parts.length !== 6) return { ok: false, code: 'FORMAT_INVALIDE' };
-    var keys = ['R', 'D', 'M', 'T', 'S'], v = {};
+    var extended = parts[0] === EXTENDED_VERSION;
+    if (parts.length !== (extended ? 9 : 6)) return { ok: false, code: 'FORMAT_INVALIDE' };
+    var keys = extended ? ['R', 'A', 'E', 'D', 'M', 'T', 'P', 'S'] : ['R', 'D', 'M', 'T', 'S'], v = {};
     for (var i = 0; i < keys.length; i++) {
       var p = parts[i + 1];
       if (p.charAt(0) !== keys[i] || p.charAt(1) !== ':') return { ok: false, code: 'FORMAT_INVALIDE' };
       v[keys[i]] = p.substring(2);
     }
-    if (!RE_R.test(v.R) || !RE_D.test(v.D) || !RE_M.test(v.M) || !RE_T.test(v.T) || !RE_S.test(v.S)) {
+    if (!RE_R.test(v.R) || (extended && (!RE_A.test(v.A) || !RE_E.test(v.E) || v.P !== 'F')) || !RE_D.test(v.D) || !RE_M.test(v.M) || !RE_T.test(v.T) || !RE_S.test(v.S)) {
       return { ok: false, code: 'FORMAT_INVALIDE' };
     }
-    return { ok: true, fields: { R: v.R, D: v.D, M: v.M, T: v.T }, S: v.S };
+    return { ok: true, fields: extended ? { R: v.R, A: v.A, E: v.E, D: v.D, M: v.M, T: v.T, P: v.P } : { R: v.R, D: v.D, M: v.M, T: v.T }, S: v.S, version: parts[0] };
   }
 
   /** Comparaison en temps constant de deux chaînes. */

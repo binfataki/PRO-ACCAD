@@ -6,12 +6,13 @@
   function open() {
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
-      const request = indexedDB.open(DB_NAME, 1);
+      const request = indexedDB.open(DB_NAME, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', {keyPath: 'key'});
         if (!db.objectStoreNames.contains('payments')) db.createObjectStore('payments', {keyPath: 'id'});
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', {keyPath: 'id'});
+        if (!db.objectStoreNames.contains('agents')) db.createObjectStore('agents', {keyPath: 'key'});
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
@@ -27,6 +28,7 @@
     }));
   }
   const key = service => `${service}|${String(window.ACCAD_SESSION?.agent?.ID_AGENT || '').toUpperCase()}`;
+  const agentKey = (scope, id) => `agent|${String(scope || '').toUpperCase()}|${String(id || '').toUpperCase()}`;
   const snapshot = response => ({
     declarations: response.declarations || [], tarifs: response.tarifs || [], paiements: response.paiements || [],
     recus: response.recus || [], agences: response.agences || [], savedAt: Date.now()
@@ -38,6 +40,19 @@
     async pending() { return tx('outbox', 'readonly', s => s.getAll()); },
     async retryErrors() { const all = await this.pending(); for (const item of all.filter(x => x.status === 'ERROR')) { item.status = 'PENDING'; item.lastError = ''; await tx('outbox', 'readwrite', s => s.put(item)); } },
     async remove(id) { return tx('outbox', 'readwrite', s => s.delete(id)); },
+    async saveAgents(scope, agents, meta) {
+      const list = Array.isArray(agents) ? agents : [];
+      const now = Date.now();
+      for (const agent of list) {
+        if (!agent || !agent.ID_AGENT) continue;
+        await tx('agents', 'readwrite', s => s.put({ key: agentKey(scope, agent.ID_AGENT), scope: String(scope || '').toUpperCase(), cachedAt: now, meta: meta || {}, agent }));
+      }
+      return list.length;
+    },
+    async getAgent(scope, id) {
+      const row = await tx('agents', 'readonly', s => s.get(agentKey(scope, id)));
+      return row && row.agent ? row.agent : null;
+    },
     isRetryable(error) { return ['RESEAU', 'SERVEUR_OCCUPE', 'SESSION_EXPIREE', 'SESSION_INVALIDE'].includes(error && error.code); },
     async flush(api, service, onApplied, onFailed) {
       if (navigator.onLine === false) return;
@@ -62,4 +77,12 @@
       }
     }
   };
+  // Chaque synchronisation met aussi en cache les comptes autorisés pour ce site.
+  // La connexion hors ligne ne dépend donc pas d'un nouvel appel à Google Sheets.
+  window.addEventListener('accad:sync-success', event => {
+    const scope = document.body.dataset.service || document.body.dataset.location || '';
+    const detail = event.detail || {};
+    const agents = detail.offlineAgents || detail.agents || [];
+    if (scope && agents.length) window.ACCAD_OFFLINE.saveAgents(scope, agents, { syncedAt: detail.syncedAt || new Date().toISOString() }).catch(() => {});
+  });
 })();

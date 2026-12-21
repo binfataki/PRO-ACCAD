@@ -24,7 +24,9 @@
       const parsed = window.AccadCore.parsePayload(receipt.QR_PAYLOAD || raw || ''), fields = parsed.ok ? parsed.fields : {};
       const reste = receipt.RESTE_RECU === undefined || receipt.RESTE_RECU === null ? '' : receipt.RESTE_RECU;
       const view = { numero: receipt.NUMERO_RECU, idDeclaration: receipt['ID DECLARATION'], numeroE: declaration?.NUMERO_E || '',
-        montant: fields.M || payment?.MONTANT || 0, montantAffiche: payment?.MONTANT ?? fields.M ?? 0, agent: payment?.ID_AGENT || '',
+        montant: fields.M || payment?.MONTANT || 0, montantAffiche: payment?.MONTANT ?? fields.M ?? 0,
+        agence: declaration?.AGENCE || receipt.AGENCE || '', categorie: declaration?.CATEGORIE || receipt.CATEGORIE || '',
+        description: receipt.DESCRIPTION_RECU || '', agent: payment?.ID_AGENT || '', site: receipt.SITE || 'GUI',
         dateHeure: fields.T || window.AccadCore.formatTimestamp(new Date(receipt.DATE || Date.now())),
         signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? (receipt.QR_PAYLOAD || raw) : '',
         partiel: Number(reste) > 0 || String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PARTIEL', reste: reste, statut: receipt.STATUT || 'ACTIF' };
