@@ -106,12 +106,18 @@
     const current = api.session.get(), list = (event.detail || {}).offlineAgents || [];
     if (!current || !list.length) return;
     const found = list.find(a => String(a.ID_AGENT || '').toUpperCase() === String(current.agent.ID_AGENT || '').toUpperCase());
-    const assigned = found && Array.isArray(found.services) ? found.services.some(s => String(s.ID_SERVICE || s).toUpperCase() === String(scope || '').toUpperCase()) : true;
-    if (!found || String(found.STATUT || '').toUpperCase() !== 'ACTIF' || !assigned ||
-        (current.offline && current._cachedCode && String(found.CODE || '') !== String(current._cachedCode))) {
-      api.session.clear();
-      window.dispatchEvent(new CustomEvent('accad:credentials-changed'));
-      location.reload();
+    // Une session en ligne est déjà validée par le serveur pendant sync.
+    // La validation locale de l'affectation et du code ne s'applique qu'à
+    // une session hors ligne ; sinon certains services légitimes étaient
+    // déconnectés juste après une synchronisation réussie.
+    if (current.offline) {
+      const assigned = found && Array.isArray(found.services) ? found.services.some(s => String(s.ID_SERVICE || s).toUpperCase() === String(scope || '').toUpperCase()) : true;
+      if (!found || String(found.STATUT || '').toUpperCase() !== 'ACTIF' || !assigned ||
+          (current._cachedCode && String(found.CODE || '') !== String(current._cachedCode))) {
+        api.session.clear();
+        window.dispatchEvent(new CustomEvent('accad:credentials-changed'));
+        location.reload();
+      }
     }
   });
 
