@@ -12,6 +12,16 @@
   window.ACCAD_AUTH_READY = new Promise(resolve => { resolveReady = resolve; });
   if (!body.dataset.app || !main) { resolveReady(null); return; }
 
+  // Le dashboard intégré au logiciel local est une interface de supervision
+  // déjà ouverte par le logiciel : il ne doit pas demander une connexion PWA.
+  if (body.dataset.app === 'dashboard' && window.location.pathname.startsWith('/pwa/')) {
+    main.hidden = false;
+    const localAdmin = { token: '', offline: true, role: 'ADMIN', expiresAt: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString(), agent: { ID_AGENT: 'LOG', NOM: 'Supervision locale', STATUT: 'ACTIF' }, services: [] };
+    window.ACCAD_SESSION = localAdmin;
+    resolveReady(localAdmin);
+    return;
+  }
+
   const adminOnly = body.dataset.app === 'dashboard';
   const scope = body.dataset.service || body.dataset.location || '';
   main.hidden = true;

@@ -10,6 +10,7 @@
   if (!panel) return;
   const STORE = 'accad-trace-pro-internal-v2', CHECKED = 'accad-trace-pro-internal-checked-v2';
   const form = $('#check-form'), input = $('#check-code'), output = $('#check-result'), video = $('#check-video'), scanButton = $('#check-scan');
+  const torchButton = document.createElement('button'); torchButton.type = 'button'; torchButton.className = 'secondary'; torchButton.id = 'check-torch-btn'; torchButton.textContent = 'Activer la torche'; torchButton.hidden = true; scanButton?.insertAdjacentElement('afterend', torchButton);
   let stopScan = null;
 
   const read = key => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (_) { return {}; } };
@@ -63,11 +64,12 @@
 
   form.addEventListener('submit', event => { event.preventDefault(); check(input.value); input.select(); });
 
-  function stopCamera() { if (stopScan) { stopScan(); stopScan = null; } video.hidden = true; scanButton.textContent = 'Scanner le QR'; }
+  function stopCamera() { if (stopScan) { stopScan(); stopScan = null; } video.hidden = true; scanButton.textContent = 'Scanner le QR'; torchButton.hidden = true; torchButton.disabled = false; torchButton.textContent = 'Activer la torche'; }
   scanButton.addEventListener('click', () => {
     if (stopScan) { stopCamera(); return; }
     video.hidden = false; scanButton.textContent = 'Arrêter le scan';
     stopScan = window.AccadScanner.start(video, text => { input.value = text; stopCamera(); check(text); }, {
+      onReady: camera => { torchButton.hidden = false; torchButton.disabled = !camera.hasTorch; torchButton.textContent = camera.hasTorch ? 'Activer la torche' : 'Torche indisponible sur cet appareil'; torchButton.onclick = () => { if (!camera.hasTorch) return; const on = camera.toggleTorch(); torchButton.textContent = on ? 'Éteindre la torche' : 'Activer la torche'; }; },
       onError: error => { stopCamera(); show('bad', 'Caméra indisponible : ' + esc(error.message) + '. Utilisez la saisie manuelle.'); }
     });
   });

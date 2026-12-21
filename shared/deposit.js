@@ -11,6 +11,8 @@
   const service = document.body.dataset.service;
   const STATUS = { EN_ATTENTE: 'En attente', CONFIRME: 'Confirmé' };
   let attempt = null;
+  let currentData = {};
+  let pendingDepositId = '';
 
   function param(parameters, key) {
     const row = (parameters || []).find(p => String(p.CLE).toUpperCase() === key);
@@ -30,6 +32,7 @@
   }
 
   function render(data) {
+    currentData = data || {};
     const me = String(window.ACCAD_SESSION.agent.ID_AGENT).toUpperCase();
     const depotId = getDepotId(data).toUpperCase();
     const receiver = (data.agents || []).find(a => String(a.ID_AGENT).toUpperCase() === depotId);
@@ -40,8 +43,7 @@
       const balance = (data.agentBalances || []).find(b => String(b.ID_AGENT || '').toUpperCase() === me);
       info.textContent = 'Agent dépôt : ' + depotId + (receiver ? ' · ' + (receiver.NOM || '') + ' · ' + (receiver.TELEPHONE || 'numéro non renseigné') : '') + (balance ? ' · Solde à déposer : ' + money(balance.SOLDE_A_DEPOSER) : '');
     }
-    const isReceiver = depotId && me === depotId;
-    $('#deposit-form').hidden = isReceiver;
+    $('#deposit-form').hidden = false;
 
     const mine = (data.reversements || []).filter(r => String(r.ID_AGENT_EMETTEUR).toUpperCase() === me)
       .sort((a, b) => String(b.DATE).localeCompare(String(a.DATE))).slice(0, 5);
@@ -50,12 +52,14 @@
           esc(new Date(r.DATE).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })) + ' · ' + esc(STATUS[String(r.STATUT).toUpperCase()] || r.STATUT) + '</small></div></div>').join('')
       : '';
 
-    const pending = (data.reversements || []).filter(r => String(r.ID_AGENT_RECEPTEUR).toUpperCase() === me && String(r.STATUT).toUpperCase() === 'EN_ATTENTE');
+    const pending = (data.reversements || []).filter(r => String(r.STATUT).toUpperCase() === 'EN_ATTENTE' &&
+      (String(r.ID_AGENT_EMETTEUR).toUpperCase() === me || String(r.ID_AGENT_RECEPTEUR).toUpperCase() === me));
     const confirmBox = $('#deposit-confirm');
-    confirmBox.hidden = !isReceiver;
-    if (isReceiver) {
-      $('#pending-deposit').innerHTML = '<option value="">' + (pending.length ? 'Choisir un dépôt' : 'Aucun dépôt en attente') + '</option>' +
-        pending.map(r => '<option value="' + esc(r.ID_REVERSEMENT) + '">' + esc(r.ID_AGENT_EMETTEUR) + ' · ' + money(r.MONTANT) + ' · ' + esc(r.SITE) + '</option>').join('');
+    pendingDepositId = pending.length ? String(pending[pending.length - 1].ID_REVERSEMENT || '') : '';
+    confirmBox.hidden = !pending.length;
+    if (pending.length) {
+      const latest = pending[pending.length - 1];
+      $('#deposit-pending-summary').textContent = 'Montant à confirmer : ' + money(latest.MONTANT) + ' · dépôt de ' + String(latest.ID_AGENT_EMETTEUR || 'l’agent') + '.';
     }
   }
 
@@ -64,6 +68,9 @@
     const out = $('#deposit-status'), button = event.currentTarget.querySelector('button');
     const amount = String(Math.trunc(Number(event.currentTarget.depositAmount.value.trim().replace(',', '.'))));
     if (!/^\d{1,7}$/.test(amount) || Number(amount) <= 0) { out.className = 'notice error'; out.textContent = 'Montant invalide. Entrez un montant entier.'; return; }
+    const me = String(window.ACCAD_SESSION.agent.ID_AGENT).toUpperCase();
+    const balance = (currentData.agentBalances || []).find(b => String(b.ID_AGENT || '').toUpperCase() === me);
+    if (balance && Number(amount) > Number(balance.SOLDE_A_DEPOSER || 0)) { out.className = 'notice error'; out.textContent = 'Le montant dépasse votre solde disponible à déposer.'; return; }
     const key = amount;
     if (!attempt || attempt.key !== key) attempt = { key, id: api.newRequestId() };
     try {
@@ -79,11 +86,14 @@
   });
 
   $('#confirm-deposit').addEventListener('click', async event => {
-    const out = $('#confirm-status'), select = $('#pending-deposit');
-    if (!select.value) { out.className = 'notice error'; out.textContent = 'Sélectionnez un dépôt.'; return; }
+    const out = $('#confirm-status'), idInput = $('#deposit-agent-id'), codeInput = $('#deposit-agent-code');
+    if (!pendingDepositId) { out.className = 'notice error'; out.textContent = 'Aucun dépôt en attente à confirmer.'; return; }
+    if (!idInput.value.trim() || !codeInput.value.trim()) { out.className = 'notice error'; out.textContent = 'L’agent dépôt doit saisir son ID agent et son code.'; return; }
     try {
-      await busy(event.currentTarget, 'Confirmation…', () => api.request('deposit.confirm', { deposit: { ID_REVERSEMENT: select.value } }));
+      await busy(event.currentTarget, 'Confirmation…', () => api.request('deposit.confirm', { deposit: { ID_REVERSEMENT: pendingDepositId, ID_AGENT_RECEPTEUR: idInput.value.trim(), CODE_AGENT_RECEPTEUR: codeInput.value.trim() } }));
       out.className = 'notice'; out.textContent = 'Dépôt confirmé.';
+      idInput.value = ''; codeInput.value = '';
+      pendingDepositId = '';
       api.request('sync', { serviceId: service }).catch(() => {});
     } catch (error) { out.className = 'notice error'; out.textContent = error.message; }
   });

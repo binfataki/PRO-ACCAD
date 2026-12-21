@@ -13,7 +13,7 @@
   const RECEIPT_OPTIONS = { logoUrl: '../assets/receipt-logo-58mm-compact.png' };
   const MAX_RESULTS = 20;
 
-  const form = $('#form'), filterInput = $('#e-filter'), results = $('#results'), selection = $('#selection');
+  const form = $('#form'), filterInput = $('#e-filter'), openButton = $('#show-open'), paidButton = $('#show-paid'), results = $('#results'), selection = $('#selection');
   const amountInput = $('#amount'), payButton = $('#pay-btn'), receiptBox = $('#receipt');
   const syncButton = $('#sync-btn'), topBar = document.querySelector('.top');
   if (syncButton && topBar) {
@@ -21,12 +21,18 @@
     syncButton.setAttribute('aria-label', 'Synchroniser les données');
     topBar.appendChild(syncButton);
   }
+  const appTabs = document.querySelector('.app-tabs');
+  if (appTabs && topBar) {
+    appTabs.classList.add('topbar-tabs');
+    topBar.appendChild(appTabs);
+  }
 
   let data = { declarations: [], tarifs: [], paiements: [], recus: [], agences: [] };
   let shownNumber = '';      // numéro du reçu affiché
   let showSequence = 0;
   let selected = null;     // déclaration choisie
   let attempt = null;      // { key, id } : identifiant de requête réutilisé tant que l'opération n'a pas abouti
+  let paymentView = 'OPEN';
 
   /* ---------- Tarif et solde (affichage ; le serveur recalcule et décide) ---------- */
 
@@ -68,18 +74,33 @@
       return;
     }
     const matches = data.declarations.filter(r => String(r.NUMERO_E || '').replace(/\D/g, '').includes(query));
-    if (!matches.length) { results.innerHTML = '<p class="muted">Aucune déclaration correspondante.</p>'; return; }
-    const shown = matches.slice(0, MAX_RESULTS);
-    results.innerHTML = '<p class="muted results-caption">' + matches.length + ' déclaration(s) correspondante(s)' +
-      (matches.length > shown.length ? ' — affinez la recherche' : '') + ' :</p>' +
+    const visibleMatches = matches.filter(r => (String(r.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE') === (paymentView === 'PAID'));
+    if (!visibleMatches.length) { results.innerHTML = '<p class="muted">Aucune déclaration dans ce groupe.</p>'; return; }
+    const shown = visibleMatches.slice(0, MAX_RESULTS);
+    results.innerHTML = '<p class="muted results-caption">' + visibleMatches.length + ' déclaration(s) dans ce groupe' +
+      (visibleMatches.length > shown.length ? ' — affinez la recherche' : '') + ' :</p>' +
       shown.map((row, index) => {
         const status = String(row.STATUT_PAIEMENT || 'IMPAYE').toUpperCase();
         const paid = status === 'PAYE';
-        return '<button type="button" class="declaration-result' + (paid ? ' already-paid' : '') + '" data-index="' + index + '"' + (paid ? ' disabled' : '') + '>' +
+        return '<button type="button" class="declaration-result' + (paid ? ' already-paid' : '') + '" data-index="' + index + '">' +
           '<b>E.' + esc(row.NUMERO_E || '—') + '</b><span>' + esc(row.AGENCE || 'Agence inconnue') + ' · ' + esc(row.CATEGORIE || '—') + '</span>' +
           '<small>' + (paid ? 'DÉJÀ PAYÉ' : status === 'PARTIEL' ? 'PAIEMENT PARTIEL' : esc(row['ID DECLARATION'])) + '</small></button>';
       }).join('');
-    results.querySelectorAll('[data-index]').forEach(button => button.addEventListener('click', () => select(shown[Number(button.dataset.index)], button)));
+    results.querySelectorAll('[data-index]').forEach(button => button.addEventListener('click', () => {
+      const row = shown[Number(button.dataset.index)];
+      if (String(row.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE') openPaidReceipt(row);
+      else select(row, button);
+    }));
+  }
+
+  function openPaidReceipt(declaration) {
+    const id = String(declaration['ID DECLARATION'] || '');
+    const payment = data.paiements
+      .filter(p => String(p['ID DECLARATION'] || '') === id && String(p.STATUT || '').toUpperCase() === 'CONFIRME')
+      .sort((a, b) => String(b.DATE || '').localeCompare(String(a.DATE || '')))[0];
+    const receipt = receiptFromPayment(payment);
+    if (receipt) { showReceipt(receipt); return; }
+    setStatus('Reçu non disponible dans le cache pour cette déclaration.', true);
   }
 
   function select(row, button) {
@@ -329,6 +350,16 @@
     }
     renderResults();
   });
+  function choosePaymentView(view) {
+    paymentView = view;
+    if (openButton) openButton.classList.toggle('active', view === 'OPEN');
+    if (paidButton) paidButton.classList.toggle('active', view === 'PAID');
+    selected = null;
+    renderSelection();
+    renderResults();
+  }
+  if (openButton) openButton.addEventListener('click', () => choosePaymentView('OPEN'));
+  if (paidButton) paidButton.addEventListener('click', () => choosePaymentView('PAID'));
   $('#sync-btn').addEventListener('click', event => busy(event.currentTarget, 'Synchronisation…', async () => {
     await window.ACCAD_OFFLINE.retryErrors();
     await flushQueue();

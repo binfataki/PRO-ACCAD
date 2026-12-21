@@ -13,7 +13,27 @@
   const recent = [];
   let cacheData = (() => { try { return JSON.parse(localStorage.getItem('accad-trace-pro-verification-cache-v1') || '{}'); } catch (_) { return {}; } })();
   const readCache = () => cacheData;
-  const saveCache = async data => { cacheData = {...data, syncedAt: new Date().toISOString()}; localStorage.setItem('accad-trace-pro-verification-cache-v1', JSON.stringify(cacheData)); if (window.ACCAD_OFFLINE) await window.ACCAD_OFFLINE.save(place, cacheData); return cacheData; };
+  const saveCache = async data => {
+    const known = [...(cacheData.verifications || []), ...(data.verifications || [])];
+    const verifications = [...new Map(known.map(v => [String(v.ID_VERIFICATION || `${v.NUMERO_RECU}|${v.LIEU}|${v.DATE}`), v])).values()];
+    cacheData = {...data, verifications, syncedAt: new Date().toISOString()};
+    localStorage.setItem('accad-trace-pro-verification-cache-v1', JSON.stringify(cacheData));
+    if (window.ACCAD_OFFLINE) await window.ACCAD_OFFLINE.save(place, cacheData);
+    return cacheData;
+  };
+  const persistLocalCache = async () => { localStorage.setItem('accad-trace-pro-verification-cache-v1', JSON.stringify(cacheData)); if (window.ACCAD_OFFLINE) await window.ACCAD_OFFLINE.save(place, cacheData); };
+  const parsedQr = raw => { try { return window.AccadCore.parsePayload(String(raw || '').trim()); } catch (_) { return {ok: false}; } };
+  const qrIsNewerThanCache = fields => {
+    if (!fields || !fields.T || !cacheData.syncedAt) return false;
+    const t = fields.T.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3T$4:$5:$6+02:00');
+    const qrTime = Date.parse(t), syncTime = Date.parse(cacheData.syncedAt);
+    return Number.isFinite(qrTime) && Number.isFinite(syncTime) && qrTime > syncTime;
+  };
+  const rememberVerification = async (row, number, outcome) => {
+    const verification = row || {ID_VERIFICATION: 'LOCAL-' + Date.now(), NUMERO_RECU: number, LIEU: place, ID_AGENT: window.ACCAD_SESSION?.agent?.ID_AGENT || '', RESULTAT: outcome, DATE: new Date().toISOString(), MODE: 'QR'};
+    cacheData.verifications = [...(cacheData.verifications || []), verification];
+    await persistLocalCache();
+  };
   function cachedReceipt(raw, data) { const text = String(raw || '').trim(); let number = text; try { const parsed = window.AccadCore.parsePayload(text); number = parsed.fields?.R || text; } catch (_) {} return (data.recus || []).find(r => String(r.NUMERO_RECU || '').trim() === String(number).trim()); }
   function showReceipt(raw, data) {
     const old = document.querySelector('#verified-receipt'); if (old) old.remove();
@@ -64,6 +84,7 @@
     INCONNU:          { tone: 'bad',  title: 'REÇU INCONNU',           text: 'Aucun reçu ne porte ce numéro dans la base.' },
     ANNULE:           { tone: 'bad',  title: 'REÇU ANNULÉ',            text: 'Ce reçu a été annulé. Refusez-le.' },
     NON_CONFIRME:     { tone: 'bad',  title: 'PAIEMENT NON CONFIRMÉ',  text: 'Le paiement lié à ce reçu n’est pas confirmé.' }
+    ,MISE_A_JOUR_REQUISE: { tone: 'warn', title: 'MISE À JOUR REQUISE', text: 'Ce reçu a été émis après la dernière synchronisation. Synchronisez la base avant de recommencer.' }
   };
 
   function render(response, shown, scanned) {
@@ -75,7 +96,8 @@
     } else if (response.result === 'VALIDE' && stored.NUMERO_RECU) {
       extra = '<p>Reçu <b>' + esc(stored.NUMERO_RECU) + '</b><br>' + esc(stored['ID DECLARATION'] || '') + '</p>';
     }
-    result.innerHTML = '<div class="result-card ' + outcome.tone + '" role="status"><h2>' + esc(outcome.title) + '</h2><p>' + esc(outcome.text) + '</p>' + extra + '<button type="button" class="secondary" id="view-verified-receipt">Voir le reçu</button></div>';
+    const suspicious = ['DOUBLON', 'FALSIFIE'].includes(response.result);
+    result.innerHTML = '<div class="result-card ' + outcome.tone + '" role="status"><h2>' + esc(outcome.title) + '</h2><p>' + esc(outcome.text) + '</p>' + extra + '<button type="button" class="secondary" id="view-verified-receipt">Voir le reçu</button>' + (suspicious ? '<p class="notice warn"><b>Audit requis :</b> prenez une photo du reçu avec l’appareil photo du téléphone, puis envoyez-la par WhatsApp ou par le canal d’audit prévu.</p>' : '') + '</div>';
     document.querySelector('#view-verified-receipt').onclick = () => showReceipt(scanned || shown, {...readCache(), recus: stored.NUMERO_RECU ? [stored, ...(readCache().recus || []).filter(r => r.NUMERO_RECU !== stored.NUMERO_RECU)] : (readCache().recus || [])});
     recent.unshift({ at: new Date(), label: shown, title: outcome.title, tone: outcome.tone });
     log.innerHTML = recent.slice(0, 10).map(r => '<li><span>' + esc(r.at.toLocaleTimeString('fr-FR')) + ' · ' + esc(r.label) + '</span><b class="' + r.tone + '">' + esc(r.title) + '</b></li>').join('');
@@ -86,24 +108,40 @@
     const value = String(text || '').trim();
     if (!value) return;
     const isQr = /^AT\d+\|/.test(value);
+    const parsed = isQr ? parsedQr(value) : {ok: false};
+    const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
+    if (isQr && !parsed.ok) { render({result: 'FORMAT_INVALIDE', details: {}}, 'QR', value); setStatus('QR non reconnu.', true); input.value = ''; return; }
+    const local = cachedReceipt(value, cacheData);
+    if (isQr && local && String(local.QR_PAYLOAD || '') !== value) {
+      render({result: 'FALSIFIE', details: {receipt: local}}, number, value); setStatus('Le contenu du QR ne correspond pas exactement au reçu en cache.', true); input.value = ''; return;
+    }
+    if (isQr && qrIsNewerThanCache(parsed.fields)) {
+      render({result: 'MISE_A_JOUR_REQUISE', details: {}}, number, value); setStatus('Synchronisez la base avant de retenter ce scan.', true); input.value = ''; return;
+    }
+    const previousLocal = (cacheData.verifications || []).find(v => String(v.NUMERO_RECU || '') === String(number) && String(v.LIEU || '').toUpperCase() === String(place).toUpperCase());
+    if (previousLocal) {
+      render({result: 'DOUBLON', details: {premierLieu: previousLocal.LIEU, premiereDate: previousLocal.DATE, premierAgent: previousLocal.ID_AGENT}}, number, value);
+      setStatus('Ce reçu a déjà été scanné sur ce site. Photo obligatoire pour audit.', true); input.value = ''; return;
+    }
     const request = isQr
       ? api.request('verification.qr', { verification: { payload: value, LIEU_VERIFICATION: place } })
       : api.request('verification.create', { verification: { NUMERO_RECU: value.toUpperCase(), LIEU_VERIFICATION: place } });
-    const local = cachedReceipt(value, cacheData);
     if (navigator.onLine === false && local) {
       const payment = (cacheData.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(local.NUMERO_RECU || ''));
       const declaration = (cacheData.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(local['ID DECLARATION'] || ''));
       const valid = String(local.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE';
-      render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, value, value);
+      await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME');
+      render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, number, value);
       setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Reçu non conforme dans la copie locale.', !valid); input.value = ''; return;
     }
     try {
       const response = await busy(form.querySelector('button[type="submit"]'), 'Vérification…', () => request);
       render(response, isQr ? (window.AccadCore.parsePayload(value).fields || {}).R || 'QR' : value.toUpperCase(), value);
+      if (response.verification) await rememberVerification(response.verification, number, response.result);
       setStatus('');
     } catch (error) {
       const cached = cacheData, receipt = cachedReceipt(value, cached), payment = receipt && (cached.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(receipt.NUMERO_RECU || '')), declaration = receipt && (cached.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(receipt['ID DECLARATION'] || ''));
-      if (receipt) { const valid = String(receipt.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE'; render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt}}, value, value); setStatus(valid ? 'Reçu conforme hors connexion.' : 'Reçu non conforme hors connexion.', !valid); }
+      if (receipt) { const valid = String(receipt.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE'; await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME'); render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt}}, number, value); setStatus(valid ? 'Reçu conforme hors connexion.' : 'Reçu non conforme hors connexion.', !valid); }
       else { result.innerHTML = ''; setStatus(error.message, true); }
     }
     input.value = '';
@@ -111,13 +149,14 @@
 
   form.addEventListener('submit', event => { event.preventDefault(); verify(input.value); });
 
+
   function stopCamera() { if (stopScan) { stopScan(); stopScan = null; } video.hidden = true; scanButton.textContent = 'Scanner le QR'; const torch = $('#torch-btn'); if (torch) torch.hidden = true; }
   const torchButton = document.createElement('button'); torchButton.type = 'button'; torchButton.className = 'secondary'; torchButton.id = 'torch-btn'; torchButton.textContent = 'Activer la torche'; torchButton.hidden = true; scanButton?.insertAdjacentElement('afterend', torchButton);
   scanButton.addEventListener('click', () => {
     if (stopScan) { stopCamera(); return; }
     video.hidden = false; scanButton.textContent = 'Arrêter le scan';
     stopScan = window.AccadScanner.start(video, text => { stopCamera(); verify(text); }, {
-      onReady: camera => { torchButton.hidden = !camera.hasTorch; torchButton.onclick = () => { const on = camera.toggleTorch(); torchButton.textContent = on ? 'Éteindre la torche' : 'Activer la torche'; }; },
+      onReady: camera => { torchButton.hidden = false; torchButton.disabled = !camera.hasTorch; torchButton.textContent = camera.hasTorch ? 'Activer la torche' : 'Torche indisponible sur cet appareil'; torchButton.onclick = () => { if (!camera.hasTorch) return; const on = camera.toggleTorch(); torchButton.textContent = on ? 'Éteindre la torche' : 'Activer la torche'; }; },
       onError: error => { stopCamera(); setStatus('Caméra indisponible : ' + error.message + '. Utilisez la saisie manuelle.', true); }
     });
   });

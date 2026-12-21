@@ -6,11 +6,11 @@
  */
 // Incrémenté pour forcer les PWA déjà installées à récupérer api.js/config.js
 // à jour après une nouvelle publication GitHub Pages.
-const VERSION = '12';
+const VERSION = '32';
 const CACHE = 'accad-trace-pro-v' + VERSION;
 const SHARED = ['config.js', 'api.js', 'ui.js', 'session.js', 'payment.js', 'deposit.js', 'internal-check.js', 'verification.js',
   'accad-core.js', 'accad-qr.js', 'accad-receipt.js', 'accad-scanner.js', 'offline-store.js', 'vendor/qrcode-generator.js', 'vendor/jsQR.js',
-  'styles.css', 'app.css'];
+  'styles.css', 'app.css', 'redesign.css'];
 const ASSETS = ['logo.png', 'receipt-logo-58mm-compact.png', 'favicon.png', 'icon-192.png'];
 
 self.addEventListener('install', event => {
