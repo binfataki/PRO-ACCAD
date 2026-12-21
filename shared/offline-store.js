@@ -68,7 +68,11 @@
       for (const item of queue) {
         let response;
         try {
-          response = await api.request('payment.create', {payment: item.payload});
+          const payload = Object.assign({}, item.payload);
+          if (!payload.NUMERO_RECU && item.localPayment && item.localPayment.NUMERO_RECU) {
+            payload.NUMERO_RECU = item.localPayment.NUMERO_RECU;
+          }
+          response = await api.request('payment.create', {payment: payload});
         } catch (error) {
           item.status = this.isRetryable(error) ? 'PENDING' : 'ERROR';
           item.lastError = error.message;

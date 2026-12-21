@@ -158,8 +158,8 @@
       if (waiting.some(item => item.status !== 'ERROR' && item.payload['ID DECLARATION'] === declaration['ID DECLARATION'])) {
         throw new Error('Un paiement de ce dossier attend déjà la synchronisation. Synchronisez avant d’en saisir un autre.');
       }
-      const payload = { 'ID DECLARATION': declaration['ID DECLARATION'], ID_SERVICE: service, MONTANT: Number(amount), DESCRIPTION_RECU: receiptDescription, REQUEST_ID: requestId };
       const receipt = localReceipt(declaration, Number(amount), requestId, receiptDescription);
+      const payload = { 'ID DECLARATION': declaration['ID DECLARATION'], ID_SERVICE: service, MONTANT: Number(amount), NUMERO_RECU: receipt.numero, DESCRIPTION_RECU: receiptDescription, REQUEST_ID: requestId };
       const payment = { NUMERO_RECU: receipt.numero, 'ID DECLARATION': declaration['ID DECLARATION'], ID_AGENT: window.ACCAD_SESSION.agent.ID_AGENT, ID_SERVICE: service, MONTANT: Number(amount), DATE: new Date().toISOString(), STATUT: 'EN_ATTENTE', __requestId: requestId, __receiptData: receipt };
       // L'opération est d'abord durablement enregistrée sur l'appareil. Le réseau ne bloque donc ni le reçu ni l'historique.
       await window.ACCAD_OFFLINE.enqueue({ id: requestId, createdAt: Date.now(), payload, localPayment: payment });
@@ -177,11 +177,22 @@
     const remaining = expected === null ? '' : Math.max(expected - paid - amount, 0);
     const stamp = window.AccadCore.formatTimestamp(new Date());
     const final = expected !== null && remaining <= 0;
-    const receipt = { numero: 'LOCAL-' + stamp.replace('T', '') + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
+    const receipt = { numero: localReceiptNumber(stamp), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
       categorie: declaration.CATEGORIE || '', description: description || '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
       agent: window.ACCAD_SESSION.agent.ID_AGENT, dateHeure: stamp, site: SITE_PREFIX[service] || 'GUI', signature: '', statut: 'EN_ATTENTE' };
     if (final) receipt.qrPayload = window.AccadCore.buildPayload({R: receipt.numero, A: receipt.agence, E: receipt.numeroE, D: receipt.idDeclaration, M: receipt.montant, T: receipt.dateHeure, P: 'F'});
     return receipt;
+  }
+
+  // Numéro temporaire local conforme au format du QR. Le serveur attribuera
+  // le numéro officiel lors de l'envoi de la file hors ligne.
+  function localReceiptNumber(stamp) {
+    const day = stamp.slice(0, 8), prefix = SITE_PREFIX[service] || 'GUI';
+    const key = 'accad_local_receipt_seq_' + prefix + '_' + day;
+    let next = Number(localStorage.getItem(key) || 899999) + 1;
+    if (!Number.isInteger(next) || next > 999999) next = 900000;
+    localStorage.setItem(key, String(next));
+    return prefix + '-' + day + '-' + String(next).padStart(6, '0');
   }
 
   async function showReceipt(receipt) {
