@@ -17,9 +17,9 @@
         zone.innerHTML = AccadReceipt.render(receipt, {
           logoUrl: '../assets/receipt-logo-58mm-compact.png',
           cssUrls: ['../shared/receipt.css', '../shared/receipt-thermal.css']
-        }) + '<div class="actions receipt-actions"><button type="button" id="print-receipt">Imprimer</button></div>';
+        }) + '<div class="actions receipt-actions"><button type="button" id="print-receipt">Imprimer le reçu</button></div>';
         const button = document.querySelector('#print-receipt');
-        if (button) button.onclick = function () { AccadReceipt.print(receipt, { logoUrl: '../assets/receipt-logo-58mm-compact.png', cssUrls: ['../shared/receipt.css', '../shared/receipt-thermal.css'] }); };
+        if (button) { button.onclick = function () { AccadReceipt.print(receipt, { logoUrl: '../assets/receipt-logo-58mm-compact.png', cssUrls: ['../shared/receipt.css', '../shared/receipt-thermal.css'] }); }; button.focus(); }
       }, 0);
     }
     return data;

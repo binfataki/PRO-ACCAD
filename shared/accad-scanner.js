@@ -36,8 +36,10 @@
     }
     navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }).then(function (s) {
       if (stopped) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
-      stream = s; video.srcObject = s; video.setAttribute('playsinline', ''); var track = s.getVideoTracks()[0], capabilities = track && track.getCapabilities ? track.getCapabilities() : {};
-      if (opt.onReady) opt.onReady({hasTorch: !!capabilities.torch, toggleTorch: function () { if (!track || !capabilities.torch) return false; var enabled = !track.__accadTorch; track.applyConstraints({advanced: [{torch: enabled}]}).then(function () { track.__accadTorch = enabled; }).catch(function () {}); return enabled; }}); return video.play();
+      stream = s; video.srcObject = s; video.setAttribute('playsinline', '');
+      var track = s.getVideoTracks()[0], capabilities = track && track.getCapabilities ? track.getCapabilities() : {};
+      if (opt.onReady) opt.onReady({hasTorch: !!capabilities.torch, toggleTorch: function () { if (!track || !capabilities.torch) return false; var enabled = !track.__accadTorch; track.applyConstraints({advanced: [{torch: enabled}]}).then(function () { track.__accadTorch = enabled; }).catch(function () {}); return enabled; }});
+      return video.play();
     }).then(tick).catch(function (e) { if (opt.onError) opt.onError(e); });
 
     return function stop() {

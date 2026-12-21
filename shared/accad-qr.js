@@ -28,11 +28,6 @@
     var total = n + 2 * QUIET;
     var moduleDots = Math.max(3, Math.min(6, Math.floor((opt.maxDots || 300) / total)));
     var dots = total * moduleDots;
-    var matrix = [];
-    for (var mr = 0; mr < n; mr++) {
-      matrix[mr] = [];
-      for (var mc = 0; mc < n; mc++) matrix[mr][mc] = qr.isDark(mr, mc);
-    }
     var d = '';
     for (var r = 0; r < n; r++) {
       var c = 0;
@@ -48,7 +43,7 @@
       '" shape-rendering="crispEdges" role="img" aria-label="QR code du reçu">' +
       '<rect width="' + total + '" height="' + total + '" fill="#fff"/>' +
       '<path d="' + d + '" fill="#000"/></svg>';
-    return { svg: svg, modules: n, matrix: matrix, moduleDots: moduleDots, dots: dots, mm: Math.round(dots * DOT_MM * 100) / 100 };
+    return { svg: svg, modules: n, moduleDots: moduleDots, dots: dots, mm: Math.round(dots * DOT_MM * 100) / 100 };
   }
   return { build: build, DOT_MM: DOT_MM };
 });

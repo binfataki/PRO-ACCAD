@@ -1,20 +1,56 @@
-# ACCAD TRACE PRO — applications (GitHub Pages)
+# ACCAD TRACE PRO — PWA
 
-Sept espaces installables, un seul hébergement :
+Ces quatre dossiers sont les PWA propres au nouveau système ACCAD TRACE PRO.
+Ils ne dépendent pas des anciens projets présents dans `CENTRAL_ACCAD`.
 
-| Dossier | Usage |
-|---|---|
-| `paiement-amicongo`, `paiement-jokas`, `paiement-hors-entrepot`, `paiement-guichet` | encaissement, reçu 58 mm, historique, contrôle interne, dépôt de caisse |
-| `verification-kasindi`, `verification-cinq` | vérification officielle des reçus (scan QR ou numéro) |
-| `dashboard` | supervision et administration (comptes ADM uniquement) |
+## Applications installables
+
+### Paiement — 4 PWA séparées
+
+- `paiement-amicongo/` : limité au site `617B001` ;
+- `paiement-jokas/` : limité au site `617B002` ;
+- `paiement-hors-entrepot/` : limité au site `617B000` ;
+- `paiement-guichet/` : guichet général, non limité à un seul site.
+
+Chaque PWA de paiement crée le reçu QR après confirmation et envoie l’identifiant du site à l’API.
+
+Amicongo et Jokas disposent en plus d’un contrôle interne : le QR peut être scanné sur place pour vérifier localement un reçu payé au guichet ou sur un autre site. Ce contrôle ne crée pas de ligne dans `VERIFICATIONS` et n’envoie aucun événement de vérification au serveur.
+
+### Vérification — 2 PWA séparées
+
+- `verification-kasindi/` : lieu imposé à `KASINDI` ;
+- `verification-cinq/` : lieu imposé à `CINQ`.
+
+### Supervision — 1 dashboard
+
+- `dashboard/` : consultation globale des données. Il ne reçoit pas de service worker actif et ne conserve pas de cache applicatif.
+
+Chaque application possède son propre manifeste. Les PWA paiement, reçu et vérification peuvent fonctionner avec leur copie locale. Le dashboard ne reçoit volontairement aucun service worker et ne conserve donc pas de cache applicatif.
+
+Les dossiers génériques `paiement/`, `recu/` et `verification/` servent uniquement de modèles internes ; les dossiers à publier sont les sept dossiers nommés ci-dessus.
+
+## Configuration
+
+Renseigner l’URL de déploiement de l’API ACCAD TRACE PRO dans `shared/config.js` :
+
+```js
+apiUrl: 'URL_DE_DEPLOIEMENT_DE_API_CODE_GS'
+```
+
+Les quatre PWA utilisent le même contrat : `sync`, `payment.create` et `verification.create`.
 
 ## Publication
-Importer le contenu de ce dossier à la racine du dépôt → Settings → Pages → branche `main`, dossier `/ (root)`.
 
-## Organisation
-- `shared/` : code commun (`api.js`, `session.js`, `payment.js`, `verification.js`, reçu, scanner, styles). **Une seule copie.**
-- Les `index.html`, `manifest.json` et `sw.js` des six espaces spécialisés sont **générés** : modifier `tools/build-pages.js` puis `node tools/build-pages.js`.
-- Adresse de l'API : `shared/config.js` (publique, ce n'est pas un secret).
+Publier le dossier `pwa/` comme racine du dépôt GitHub Pages. Il s’agit d’un seul hébergement contenant les sept espaces. La page racine `index.html` sert de portail de sélection ; chaque sous-dossier reste une PWA installable séparément.
 
-## Sécurité
-Aucun secret dans ce dépôt. La session est un jeton de 12 h : le code de l'agent n'est envoyé qu'à la connexion et n'est jamais stocké.
+Les adresses internes seront :
+
+```text
+/paiement-amicongo/
+/paiement-jokas/
+/paiement-hors-entrepot/
+/paiement-guichet/
+/verification-kasindi/
+/verification-cinq/
+/dashboard/
+```

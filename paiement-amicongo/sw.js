@@ -1,2 +1,3 @@
-/* Généré par tools/build-pages.js */
-importScripts('../shared/sw-core.js?v=9');
+const CACHE='accad-trace-pro-paiement-v12';self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./','./index.html','./app.js','../shared/config.js','../shared/api.js','../shared/app.js','../shared/styles.css','../assets/logo.png']))));self.addEventListener('fetch',e=>e.respondWith(caches.match(e.request).then(r=>r||fetch(e.request))));
+const EXTRA_ASSETS=['../shared/payment-list.js','../shared/internal-check.js'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(EXTRA_ASSETS))));
+const RECEIPT_ASSETS=['../shared/receipt.css','../shared/receipt-thermal.css','../shared/vendor/qrcode-generator.js','../shared/accad-core.js','../shared/accad-qr.js','../shared/accad-receipt.js','../shared/payment-receipt-bridge.js'];self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(RECEIPT_ASSETS))));
