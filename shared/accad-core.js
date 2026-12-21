@@ -24,16 +24,18 @@
 
   var RE_R = /^(AMI|JOK|HEX|GUI)-\d{8}-\d{6}$/;
   var RE_D = /^[A-Za-z0-9][A-Za-z0-9\/._-]{2,39}$/;
-  var RE_M = /^\d{1,7}$/;
+  var RE_M = /^\d{1,7}\.\d{2}$/;
   var RE_T = /^\d{8}T\d{6}$/;
   var RE_S = /^[A-Z2-7]{20}$/;
+  var RE_A = /^[A-Za-z0-9_-]{1,24}$/;
+  var RE_E = /^[0-9]{1,20}$/;
 
   function pad(n, w) { var s = String(n); while (s.length < w) s = '0' + s; return s; }
 
   /** Montant -> "25.00" (2 décimales, point). Refuse <= 0, > 9 999 999.99 et plus de 2 décimales. */
   function formatAmount(value) {
     var s = String(value).trim().replace(',', '.');
-    if (!/^\d{1,7}$/.test(s)) throw new Error('MONTANT_INVALIDE');
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(s)) throw new Error('MONTANT_INVALIDE');
     var parts = s.split('.');
     var out = parts[0].replace(/^0+(?=\d)/, '') + '.' + ((parts[1] || '') + '00').slice(0, 2);
     if (Number(out) <= 0) throw new Error('MONTANT_INVALIDE');
@@ -68,7 +70,7 @@
   /** Valide et normalise les 4 champs signés. Lève une Error avec un code. */
   function normalizeFields(f) {
     var out = {
-      R: String(f.R || '').trim(),
+      R: String(f.R || '').trim(), A: String(f.A || '').trim(), E: String(f.E || '').trim(), P: String(f.P || '').trim(),
       D: String(f.D || '').trim(),
       M: formatAmount(f.M),
       T: String(f.T || '').trim()
@@ -76,10 +78,11 @@
     if (!RE_R.test(out.R)) throw new Error('NUMERO_RECU_INVALIDE');
     if (!RE_D.test(out.D)) throw new Error('ID_DECLARATION_INVALIDE');
     if (!RE_T.test(out.T)) throw new Error('DATE_INVALIDE');
+    if (out.A || out.E || out.P) { if (!RE_A.test(out.A) || !RE_E.test(out.E) || out.P !== 'F') throw new Error('QR_FINAL_INVALIDE'); }
     return out;
   }
 
-  /** Chaîne canonique signée : AT1|R|D|M|T (valeurs sans « | », garanti par les regex). */
+  /** Ancienne signature conservée uniquement pour lire les anciens QR. */
   function canonical(f) {
     return VERSION + '|' + f.R + '|' + f.D + '|' + f.M + '|' + f.T;
   }
@@ -109,6 +112,7 @@
 
   function buildPayload(fields, signature) {
     var f = normalizeFields(fields);
+    if (f.A || f.E || f.P) return VERSION + '|R:' + f.R + '|A:' + f.A + '|E:' + f.E + '|D:' + f.D + '|M:' + f.M + '|T:' + f.T + '|P:' + f.P;
     if (!RE_S.test(String(signature))) throw new Error('SIGNATURE_INVALIDE');
     return VERSION + '|R:' + f.R + '|D:' + f.D + '|M:' + f.M + '|T:' + f.T + '|S:' + signature;
   }
@@ -124,17 +128,18 @@
     if (parts[0] !== VERSION) {
       return { ok: false, code: /^AT\d+$/.test(parts[0]) ? 'VERSION_NON_SUPPORTEE' : 'FORMAT_INVALIDE' };
     }
-    if (parts.length !== 6) return { ok: false, code: 'FORMAT_INVALIDE' };
-    var keys = ['R', 'D', 'M', 'T', 'S'], v = {};
+    var extended = parts.length === 8;
+    if (parts.length !== (extended ? 8 : 6)) return { ok: false, code: 'FORMAT_INVALIDE' };
+    var keys = extended ? ['R', 'A', 'E', 'D', 'M', 'T', 'P'] : ['R', 'D', 'M', 'T', 'S'], v = {};
     for (var i = 0; i < keys.length; i++) {
       var p = parts[i + 1];
       if (p.charAt(0) !== keys[i] || p.charAt(1) !== ':') return { ok: false, code: 'FORMAT_INVALIDE' };
       v[keys[i]] = p.substring(2);
     }
-    if (!RE_R.test(v.R) || !RE_D.test(v.D) || !RE_M.test(v.M) || !RE_T.test(v.T) || !RE_S.test(v.S)) {
+    if (!RE_R.test(v.R) || (extended && (!RE_A.test(v.A) || !RE_E.test(v.E) || v.P !== 'F')) || !RE_D.test(v.D) || !RE_M.test(v.M) || !RE_T.test(v.T) || (!extended && !RE_S.test(v.S))) {
       return { ok: false, code: 'FORMAT_INVALIDE' };
     }
-    return { ok: true, fields: { R: v.R, D: v.D, M: v.M, T: v.T }, S: v.S };
+    return { ok: true, fields: extended ? { R: v.R, A: v.A, E: v.E, D: v.D, M: v.M, T: v.T, P: v.P } : { R: v.R, D: v.D, M: v.M, T: v.T }, S: extended ? '' : v.S, version: parts[0], simple: extended };
   }
 
   /** Comparaison en temps constant de deux chaînes. */

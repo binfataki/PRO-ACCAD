@@ -1,3 +1,74 @@
-<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0d3155"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="../shared/styles.css"><title>ACCAD TRACE PRO · Paiement</title></head><body><header class="top"><div class="brand" data-brand></div><span>PAIEMENT</span></header><main class="wrap"><section class="panel"><h1>Enregistrer un paiement</h1><p class="muted">Sélectionnez une déclaration du snapshot central puis confirmez le paiement.</p><form id="form"><label class="field">ID déclaration<input name="id" required placeholder="ID fourni par ACCAD TRACE PRO LOG"></label><label class="field">ID agent<input name="agent" required></label><label class="field">Code agent<input name="agentCode" inputmode="numeric" required></label><label class="field">Service<select name="service"><option value="">Choisir</option><option value="GUICHET">Guichet</option><option value="617B001">Amicongo</option><option value="617B002">Jokas</option><option value="HORS_ENTREPOT">Hors entrepôt</option></select></label><label class="field">Montant<input name="amount" type="number" min="0" step="0.01" required></label><div class="actions"><button>Confirmer le paiement</button><button type="button" class="secondary" id="sync">Synchroniser</button></div></form><div data-status></div></section><section class="panel"><h2>Dernier reçu</h2><div id="receipt" class="muted">Aucun reçu dans cette session.</div></section></main><script src="../shared/config.js"></script><script src="../shared/api.js"></script><script src="../shared/app.js"></script><script src="app.js"></script></body></html>
-<script src="../shared/payment-list.js"></script>
-<link rel="stylesheet" href="../shared/receipt.css"><link rel="stylesheet" href="../shared/receipt-thermal.css"><script src="../shared/vendor/qrcode-generator.js"></script><script src="../shared/accad-core.js"></script><script src="../shared/accad-qr.js"></script><script src="../shared/accad-receipt.js"></script><script src="../shared/payment-receipt-bridge.js"></script>
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d3155">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="../assets/favicon.png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="stylesheet" href="../shared/styles.css">
+<link rel="stylesheet" href="../shared/app.css">
+<title>ACCAD TRACE PRO · Paiement Hors entrepôt</title>
+</head>
+<body data-app="payment" data-service="617B000" data-label="Hors entrepôt" data-scope="SITE">
+<header class="top"><div class="brand" data-brand></div><span>PAIEMENT · HORS ENTREPÔT</span></header>
+<main class="wrap">
+<nav class="app-tabs" aria-label="Navigation de l’espace paiement">
+<button type="button" data-goto="panel-pay">Paiement</button>
+<button type="button" data-goto="panel-receipt">Reçu</button>
+<button type="button" data-goto="panel-history">Historique</button>
+<button type="button" data-goto="panel-check">Contrôle</button>
+<button type="button" data-goto="panel-deposit">Dépôt</button>
+</nav>
+
+<section class="panel" id="panel-pay">
+<h1>Enregistrer un paiement</h1>
+<p class="muted">Recherchez la déclaration par son numéro E, sélectionnez-la, puis confirmez.</p>
+<form id="form" novalidate>
+<label class="field">Numéro E<input id="e-filter" inputmode="numeric" autocomplete="off" placeholder="Chiffres du numéro E"></label>
+<div id="results"></div>
+<div id="selection"></div>
+<label class="field">Montant (USD)<input id="amount" name="amount" inputmode="decimal" autocomplete="off"><small class="muted">Proposé : le reste à payer. Modifiez-le pour un paiement partiel.</small></label>
+<div class="actions"><button type="submit" id="pay-btn">Confirmer le paiement</button><button type="button" class="secondary" id="sync-btn">Synchroniser</button></div>
+</form>
+<div data-status></div>
+</section>
+
+<section class="panel" id="panel-receipt"><h2>Dernier reçu</h2><div id="receipt" class="muted">Aucun reçu dans cette session.</div></section>
+
+<section class="panel" id="panel-history"><h2>Mes paiements</h2>
+<div class="summary"><div><small>Aujourd’hui</small><b id="today-total">0.00 USD</b></div><div><small>Opérations</small><b id="today-count">0</b></div></div>
+<div id="history-list" class="payment-history-list"></div></section>
+
+<section class="panel" id="panel-check"><h2>Contrôle interne du paiement</h2>
+<p class="muted">Scannez ou saisissez un reçu pour confirmer qu’il est payé. Contrôle local : la vérification officielle se fait à Kasindi et à Cinq.</p>
+<form id="check-form"><label class="field">Numéro de reçu ou contenu du QR<input id="check-code" required></label>
+<div class="actions"><button type="submit">Contrôler</button><button type="button" class="secondary" id="check-scan">Scanner le QR</button></div></form>
+<video id="check-video" class="scan-frame" playsinline hidden></video>
+<div id="check-result"></div></section>
+
+<section class="panel" id="panel-deposit"><h2>Dépôt de caisse</h2>
+<p class="muted">Déclarez la somme remise à l’agent dépôt. Il confirmera la réception.</p>
+<div id="deposit-receiver" class="notice">Chargement…</div>
+<form id="deposit-form"><label class="field">Montant remis (USD)<input name="depositAmount" inputmode="decimal" required></label><button>Enregistrer le dépôt</button></form>
+<div id="deposit-status"></div><div id="deposit-list"></div>
+<div id="deposit-confirm" hidden><h3>Confirmer les dépôts reçus</h3><label class="field">Dépôt en attente<select id="pending-deposit"></select></label><button type="button" id="confirm-deposit">Confirmer la réception</button><div id="confirm-status"></div></div>
+</section>
+</main>
+<script src="../shared/config.js?v=10"></script>
+<script src="../shared/api.js?v=10"></script>
+<script src="../shared/ui.js?v=10"></script>
+<script src="../shared/offline-store.js?v=10"></script>
+<script src="../shared/session.js?v=10"></script>
+<script src="../shared/vendor/qrcode-generator.js?v=11"></script>
+<script src="../shared/accad-core.js?v=11"></script>
+<script src="../shared/accad-qr.js?v=11"></script>
+<script src="../shared/accad-receipt.js?v=11"></script>
+<script src="../shared/vendor/jsQR.js?v=11"></script>
+<script src="../shared/accad-scanner.js?v=11"></script>
+<script src="../shared/payment.js?v=11"></script>
+<script src="../shared/deposit.js?v=11"></script>
+<script src="../shared/internal-check.js?v=11"></script>
+</body>
+</html>

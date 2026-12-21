@@ -176,9 +176,12 @@
     const expected = tariffFor(declaration), paid = paidCents(declaration['ID DECLARATION']) / 100;
     const remaining = expected === null ? '' : Math.max(expected - paid - amount, 0);
     const stamp = window.AccadCore.formatTimestamp(new Date());
-    return { numero: 'LOCAL-' + stamp.replace('T', '') + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
+    const final = expected !== null && remaining <= 0;
+    const receipt = { numero: 'LOCAL-' + stamp.replace('T', '') + '-' + requestId.slice(-5).toUpperCase(), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
       categorie: declaration.CATEGORIE || '', description: description || '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
       agent: window.ACCAD_SESSION.agent.ID_AGENT, dateHeure: stamp, site: SITE_PREFIX[service] || 'GUI', signature: '', statut: 'EN_ATTENTE' };
+    if (final) receipt.qrPayload = window.AccadCore.buildPayload({R: receipt.numero, A: receipt.agence, E: receipt.numeroE, D: receipt.idDeclaration, M: receipt.montant, T: receipt.dateHeure, P: 'F'});
+    return receipt;
   }
 
   async function showReceipt(receipt) {

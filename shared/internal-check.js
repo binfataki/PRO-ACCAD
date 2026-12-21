@@ -1,19 +1,74 @@
+/*
+ * Contrôle interne (espaces de paiement) : confirme LOCALEMENT qu'un paiement existe, à partir des
+ * données synchronisées. Il n'écrit rien sur le serveur et ne remplace pas la vérification officielle
+ * (Kasindi / Cinq), qui contrôle la signature. Un reçu déjà contrôlé sur cet appareil est signalé.
+ */
 (function () {
-  const main = document.querySelector('main');
-  if (!document.querySelector('#internal-form')) main.insertAdjacentHTML('beforeend', '<section class="panel"><h2>Contrôle interne du paiement</h2><p class="muted">Scannez le QR d’un reçu déjà payé, y compris un paiement effectué au guichet. Ce contrôle reste local.</p><form id="internal-form"><label class="field">Reçu ou contenu du QR<input id="internal-code" required></label><div class="actions"><button id="internal-scan" type="button">Scanner le QR</button><button id="internal-sync" type="button" class="secondary">Actualiser les reçus connus</button></div></form><video id="internal-video" class="internal-video" playsinline hidden></video><div id="internal-sync-status" class="muted"></div><div id="internal-result"></div></section>');
-  const storeKey = 'accad-trace-pro-internal-receipts';
-  const $ = (s) => document.querySelector(s);
-  const read = () => { try { return JSON.parse(localStorage.getItem(storeKey) || '{}'); } catch (_) { return {}; } };
-  const write = (data) => localStorage.setItem(storeKey, JSON.stringify(data));
-  const receiptValue = (raw) => { const text = String(raw || '').trim(); try { const value = JSON.parse(text); return String(value.receipt || value.NUMERO_RECU || value.numeroRecu || '').trim() || text; } catch (_) { return text; } };
+  'use strict';
+  const { $, escapeHtml: esc } = window.ACCAD_UI;
+  const panel = $('#panel-check');
+  if (!panel) return;
+  const STORE = 'accad-trace-pro-internal-v2', CHECKED = 'accad-trace-pro-internal-checked-v2';
+  const form = $('#check-form'), input = $('#check-code'), output = $('#check-result'), video = $('#check-video'), scanButton = $('#check-scan');
+  let stopScan = null;
+
+  const read = key => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch (_) { return {}; } };
+  const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* stockage plein : sans conséquence */ } };
+
+  // Seules les colonnes utiles sont conservées localement (jamais le QR signé).
+  window.addEventListener('accad:sync-success', event => {
+    const d = event.detail;
+    write(STORE, {
+      syncedAt: Date.now(),
+      recus: (d.recus || []).map(r => ({ NUMERO_RECU: r.NUMERO_RECU, 'ID DECLARATION': r['ID DECLARATION'], STATUT: r.STATUT, ID_PAIEMENT: r.ID_PAIEMENT })),
+      paiements: (d.paiements || []).map(p => ({ 'ID DECLARATION': p['ID DECLARATION'], ID_PAIEMENT: p.ID_PAIEMENT, NUMERO_RECU: p.NUMERO_RECU, MONTANT: p.MONTANT, STATUT: p.STATUT })),
+      declarations: (d.declarations || []).map(r => ({ 'ID DECLARATION': r['ID DECLARATION'], STATUT_PAIEMENT: r.STATUT_PAIEMENT, NUMERO_E: r.NUMERO_E }))
+    });
+  });
+
+  function show(tone, html) { output.className = tone === 'ok' ? 'notice' : tone === 'warn' ? 'notice warn' : 'notice error'; output.innerHTML = html; }
+
   function check(raw) {
-    const receipt = receiptValue(raw), data = read(), found = (data.recus || []).find((r) => String(r.NUMERO_RECU || '').trim() === receipt), payment = found && (data.paiements || []).find((p) => String(p.NUMERO_RECU || '').trim() === receipt), result = $('#internal-result');
-    const declaration = (data.declarations || []).find((row) => String(row['ID DECLARATION'] || '').trim() === String(found && found['ID DECLARATION'] || '').trim());
-    if (!found || String(found.STATUT || '').toUpperCase() !== 'ACTIF' || (payment && String(payment.STATUT || '').toUpperCase() !== 'CONFIRME')) { result.className = 'notice error'; result.textContent = 'Paiement non trouvé dans les données synchronisées. Le bon ne peut pas être délivré.'; return; }
-    if (!declaration || String(declaration.STATUT_PAIEMENT || '').toUpperCase() !== 'PAYE') { result.className = 'notice error'; result.textContent = 'Paiement incomplet : le bon ne peut pas être délivré tant que le montant attendu n’est pas atteint.'; return; }
-    result.className = 'notice'; result.innerHTML = `<b>Paiement confirmé localement.</b><br>Reçu : ${escapeHtml(receipt)}<br>ID déclaration : ${escapeHtml(found['ID DECLARATION'] || '—')}<br><small>Aucun contrôle n’a été envoyé au serveur.</small>`;
+    const text = String(raw || '').trim();
+    if (!text) return;
+    const parsed = window.AccadCore.parsePayload(text);
+    const number = (parsed.ok ? parsed.fields.R : text).toUpperCase();
+    const data = read(STORE);
+    const receipt = (data.recus || []).find(r => String(r.NUMERO_RECU).toUpperCase() === number);
+    if (!receipt) { show('bad', '<b>Reçu absent des données synchronisées.</b><br>Synchronisez puis réessayez. S’il est toujours absent, ne délivrez pas le bon.'); return; }
+    const payment = (data.paiements || []).find(p => p.ID_PAIEMENT === receipt.ID_PAIEMENT);
+    // Le QR final porte le montant TOTAL du dossier (plusieurs paiements possibles) : même règle que le serveur.
+    const cents = value => Math.round(Number(value) * 100);
+    const total = (data.paiements || []).filter(p => p['ID DECLARATION'] === receipt['ID DECLARATION'] && String(p.STATUT).toUpperCase() === 'CONFIRME')
+      .reduce((sum, p) => sum + cents(p.MONTANT), 0);
+    if (parsed.ok && (receipt['ID DECLARATION'] !== parsed.fields.D || !payment || (cents(payment.MONTANT) !== cents(parsed.fields.M) && total !== cents(parsed.fields.M)))) {
+      show('bad', '<b>QR incohérent avec les données du reçu.</b><br>Ne délivrez pas le bon.'); return;
+    }
+    if (String(receipt.STATUT).toUpperCase() !== 'ACTIF' || !payment || String(payment.STATUT).toUpperCase() !== 'CONFIRME') {
+      show('bad', '<b>Reçu annulé ou paiement non confirmé.</b><br>Ne délivrez pas le bon.'); return;
+    }
+    const declaration = (data.declarations || []).find(r => r['ID DECLARATION'] === receipt['ID DECLARATION']);
+    if (!declaration || String(declaration.STATUT_PAIEMENT).toUpperCase() !== 'PAYE') {
+      show('warn', '<b>Paiement incomplet.</b><br>Le bon ne peut pas être délivré tant que le montant attendu n’est pas atteint.'); return;
+    }
+    const seen = read(CHECKED);
+    const before = seen[number];
+    seen[number] = before || Date.now();
+    write(CHECKED, seen);
+    const body = 'Reçu : ' + esc(number) + '<br>Déclaration : ' + esc(receipt['ID DECLARATION']) + (declaration.NUMERO_E ? ' · E.' + esc(declaration.NUMERO_E) : '') +
+      '<br><small>Contrôle local : aucune écriture sur le serveur.</small>';
+    if (before) show('warn', '<b>Déjà contrôlé sur cet appareil le ' + esc(new Date(before).toLocaleString('fr-FR')) + '.</b><br>' + body);
+    else show('ok', '<b>Paiement confirmé.</b><br>' + body);
   }
-  async function syncReceipts() { try { const data = await ACCAD_API.request('sync', {}, 'GET'); write({ receipts: data.recus || [], recus: data.recus || [], paiements: data.paiements || [], declarations: data.declarations || [], syncedAt: Date.now() }); $('#internal-sync-status').textContent = `${(data.recus || []).length} reçu(s) connus localement.`; } catch (e) { $('#internal-sync-status').textContent = e.message; } }
-  async function scan() { if (!('BarcodeDetector' in window)) { $('#internal-sync-status').textContent = 'Le scan caméra n’est pas disponible sur ce navigateur. Saisissez le contenu du QR.'; return; } const video = $('#internal-video'); video.hidden = false; const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); video.srcObject = stream; await video.play(); const detector = new BarcodeDetector({ formats: ['qr_code'] }); const loop = async () => { const codes = await detector.detect(video); if (codes[0]) { check(codes[0].rawValue); stream.getTracks().forEach(t => t.stop()); video.hidden = true; return; } requestAnimationFrame(loop); }; loop(); }
-  $('#internal-form').addEventListener('submit', (e) => { e.preventDefault(); check($('#internal-code').value); }); $('#internal-sync').addEventListener('click', syncReceipts); $('#internal-scan').addEventListener('click', () => scan().catch((e) => { $('#internal-sync-status').textContent = e.message; })); syncReceipts();
+
+  form.addEventListener('submit', event => { event.preventDefault(); check(input.value); input.select(); });
+
+  function stopCamera() { if (stopScan) { stopScan(); stopScan = null; } video.hidden = true; scanButton.textContent = 'Scanner le QR'; }
+  scanButton.addEventListener('click', () => {
+    if (stopScan) { stopCamera(); return; }
+    video.hidden = false; scanButton.textContent = 'Arrêter le scan';
+    stopScan = window.AccadScanner.start(video, text => { input.value = text; stopCamera(); check(text); }, {
+      onError: error => { stopCamera(); show('bad', 'Caméra indisponible : ' + esc(error.message) + '. Utilisez la saisie manuelle.'); }
+    });
+  });
 })();

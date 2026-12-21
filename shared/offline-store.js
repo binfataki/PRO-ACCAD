@@ -31,7 +31,12 @@
   const agentKey = (scope, id) => `agent|${String(scope || '').toUpperCase()}|${String(id || '').toUpperCase()}`;
   const snapshot = response => ({
     declarations: response.declarations || [], tarifs: response.tarifs || [], paiements: response.paiements || [],
-    recus: response.recus || [], agences: response.agences || [], savedAt: Date.now()
+    recus: response.recus || [], agences: response.agences || [], agents: response.agents || [],
+    offlineAgents: response.offlineAgents || [], services: response.services || [],
+    affectations: response.affectations || [], parameters: response.parameters || [],
+    verifications: response.verifications || [], reversements: response.reversements || [],
+    journal: response.journal || [], agentBalances: response.agentBalances || [],
+    syncSeq: Number(response.syncSeq || 0), syncedAt: response.syncedAt || '', savedAt: Date.now()
   });
   window.ACCAD_OFFLINE = {
     async load(service) { return tx('snapshots', 'readonly', s => s.get(key(service))); },
