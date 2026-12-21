@@ -5,7 +5,7 @@
  */
 window.ACCAD_TRACE_PRO = Object.freeze({
   product: 'ACCAD TRACE PRO',
-  apiUrl: 'https://script.google.com/macros/s/AKfycbzFTaMFNJMqxbXjlExGEIRRdMjh_GXRDuThkifLBbZitz5zTb3iCIMPPsTTZirghwSy/exec',
+  apiUrl: 'https://script.google.com/macros/s/AKfycbzjGeHNJxXxHSJTGngSDyqAaQdc7NQXMdinmZBVByw9PJH3eP4B45IIybF9BRr00RmV/exec',
   bureau: '617B · KASINDI',
   syncSeconds: 60,
   requestTimeoutMs: 45000
