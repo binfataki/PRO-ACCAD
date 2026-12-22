@@ -114,7 +114,7 @@ ${core}
 <script src="../shared/accad-receipt.js?v=32"></script>
 <script src="../shared/vendor/jsQR.js?v=32"></script>
 <script src="../shared/accad-scanner.js?v=32"></script>
-<script src="../shared/verification.js?v=38"></script>
+<script src="../shared/verification.js?v=39"></script>
 </body>
 </html>
 `;

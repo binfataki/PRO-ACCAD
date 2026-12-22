@@ -184,6 +184,7 @@
     // contrôle comme s’il s’agissait d’un doublon réellement validé.
     const previousLocal = (cacheData.verifications || []).find(v =>
       String(v.NUMERO_RECU || '') === String(number) &&
+      String(v.LIEU || v.SITE || '').trim().toUpperCase() === String(place || '').trim().toUpperCase() &&
       String(v.RESULTAT || '').toUpperCase() !== 'MISE_A_JOUR_REQUISE'
     );
     if (previousLocal) {
