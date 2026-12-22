@@ -58,8 +58,8 @@
     const qrTime = Date.parse(t), syncTime = Date.parse(cacheData.syncedAt);
     return Number.isFinite(qrTime) && Number.isFinite(syncTime) && qrTime > syncTime;
   };
-  const rememberVerification = async (row, number, outcome) => {
-    const verification = row || {ID_VERIFICATION: 'LOCAL-' + Date.now(), NUMERO_RECU: number, LIEU: place, ID_AGENT: window.ACCAD_SESSION?.agent?.ID_AGENT || '', RESULTAT: outcome, DATE: new Date().toISOString(), MODE: 'QR'};
+  const rememberVerification = async (row, number, outcome, payload) => {
+    const verification = row || {ID_VERIFICATION: 'LOCAL-' + Date.now(), NUMERO_RECU: number, LIEU: place, ID_AGENT: window.ACCAD_SESSION?.agent?.ID_AGENT || '', RESULTAT: outcome, DATE: new Date().toISOString(), MODE: 'QR', QR_PAYLOAD: payload || ''};
     cacheData.verifications = [...(cacheData.verifications || []), verification];
     await persistLocalCache();
   };
@@ -168,7 +168,7 @@
     const isQr = /^AT\d+\|/.test(value);
     const parsed = isQr ? parsedQr(value) : {ok: false};
     const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
-    if (isQr && !parsed.ok) { await rememberVerification(null, value, 'QR_NON_CONFORME'); render({result: 'QR_NON_CONFORME', details: {}}, 'QR', value); setStatus('QR non conforme.', true); input.value = ''; return; }
+    if (isQr && !parsed.ok) { await rememberVerification(null, value, 'QR_NON_CONFORME', value); render({result: 'QR_NON_CONFORME', details: {}}, 'QR', value); setStatus('QR non conforme.', true); input.value = ''; return; }
     // Priorité n°1 : un reçu émis après la dernière synchronisation doit
     // toujours provoquer une mise à jour avant toute autre conclusion locale.
     if (isQr && qrIsNewerThanCache(parsed.fields)) {
@@ -177,7 +177,7 @@
     const local = cachedReceipt(value, cacheData);
     const qrMatch = isQr && local ? qrMatchesCachedReceipt(value, local, cacheData) : null;
     if (isQr && local && qrMatch === false) {
-      await rememberVerification(null, number, 'QR_NON_CONFORME');
+      await rememberVerification(null, number, 'QR_NON_CONFORME', value);
       render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne correspond pas au reçu synchronisé.', true); input.value = ''; return;
     }
     // Une ancienne erreur de comparaison ne doit pas bloquer le nouveau
@@ -188,7 +188,7 @@
       String(v.RESULTAT || '').toUpperCase() !== 'MISE_A_JOUR_REQUISE'
     );
     if (previousLocal) {
-      await rememberVerification(null, number, 'DOUBLON');
+      await rememberVerification(null, number, 'DOUBLON', value);
       render({result: 'DOUBLON', details: {premierLieu: previousLocal.LIEU, premiereDate: previousLocal.DATE, premierAgent: previousLocal.ID_AGENT}}, number, value);
       setStatus('Ce reçu a déjà été scanné sur ce site. Photo obligatoire pour audit.', true); input.value = ''; return;
     }
@@ -196,17 +196,17 @@
     // les reçus nécessaires. Aucun appel serveur ne doit être fait au scan.
     if (local) {
       if (isQr && qrMatch === null) {
-        await rememberVerification(null, number, 'QR_NON_CONFORME');
+        await rememberVerification(null, number, 'QR_NON_CONFORME', value);
         render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne peut pas être comparé au reçu synchronisé.', true); input.value = ''; return;
       }
       const payment = (cacheData.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(local.NUMERO_RECU || ''));
       const declaration = (cacheData.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(local['ID DECLARATION'] || ''));
       const valid = String(local.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE';
-      await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME');
+      await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME', value);
       render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, number, value);
       setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Paiement non confirmé dans la copie locale.', !valid); input.value = ''; return;
     }
-    await rememberVerification(null, number, 'INCONNU');
+    await rememberVerification(null, number, 'INCONNU', value);
     render({result: 'INCONNU', details: {}}, number, value);
     setStatus('Ce reçu n’est pas présent dans la base synchronisée. Synchronisez avant de contrôler.', true);
     input.value = '';
@@ -240,7 +240,7 @@
   async function refreshCache(silent) {
     try {
       const pending = (cacheData.verifications || []).filter(v => String(v.ID_VERIFICATION || '').startsWith('LOCAL-') && !v.SYNCED_AT);
-      for (const verification of pending) {
+      if (api.session.get()) for (const verification of pending) {
         try {
           let uploaded;
           try {
@@ -258,7 +258,7 @@
         } catch (_) { /* Le contrôle reste conservé localement et sera renvoyé à la prochaine synchronisation. */ }
       }
       await persistLocalCache();
-      const data = await api.request('sync', {});
+      const data = await api.request('sync', {PREAUTH_SYNC: !api.session.get()});
       data.verifications = [...(data.verifications || []), ...(cacheData.verifications || []).filter(v => v.SYNCED_AT)];
       await saveCache(data);
       if (!silent) setStatus(`Base synchronisée : ${(data.recus || []).length} reçus, ${(data.paiements || []).length} paiements, ${(data.verifications || []).length} vérifications et ${(data.declarations || []).length} déclarations conservés hors connexion.`);
@@ -267,6 +267,8 @@
     catch (error) { if (!silent) setStatus(error.message, true); return null; }
   }
   syncButton?.addEventListener('click', async () => { syncButton.disabled = true; syncButton.textContent = 'Synchronisation…'; try { await refreshCache(false); } finally { syncButton.disabled = false; syncButton.textContent = 'Synchroniser la base'; } });
+  // Le cache initial doit pouvoir être préparé avant la connexion de l'agent.
+  refreshCache(true);
   window.ACCAD_AUTH_READY?.then(async () => {
     const stored = window.ACCAD_OFFLINE ? await window.ACCAD_OFFLINE.load(place).catch(() => null) : null;
     if (stored) cacheData = enrichQrCache(stored);
