@@ -70,6 +70,14 @@ body[data-app="payment"] .top .brand img { width: 38px; height: 38px; border-rad
 body[data-app="payment"] .top > span { font-size: .76rem; line-height: 1.1; }
 body[data-app="payment"] .top .sync-indicator { font-size: .68rem; margin-left: auto; }
 body[data-app="payment"] .top .session-bar { font-size: .7rem; }
+.verification-top-tabs { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.verification-top-tabs button { min-height: 34px; padding: 7px 12px; border: 1px solid rgba(255,255,255,.16); border-radius: 9px; background: rgba(255,255,255,.08); color: #dceaf0; box-shadow: none; font-size: .78rem; white-space: nowrap; }
+.verification-top-tabs button.active { background: var(--ink-3); border-color: var(--cyan); color: #fff; box-shadow: inset 0 -2px var(--brass); }
+body[data-app="verification"] .top { min-height: 58px; padding: 7px clamp(10px, 2vw, 24px); gap: 9px; }
+body[data-app="verification"] .top .brand img { width: 36px; height: 36px; border-radius: 10px; }
+body[data-app="verification"] .top > span { font-size: .74rem; line-height: 1.1; white-space: nowrap; }
+body[data-app="verification"] .top .session-bar { font-size: .7rem; margin-left: 0; }
+body[data-app="verification"] .top-sync-button { min-height: 34px; padding: 7px 11px; font-size: .76rem; margin-left: 0; }
 .topbar-tabs { position: static !important; order: 0; display: flex !important; flex: 1 1 auto; width: auto; min-width: 0; margin: 0 0 0 auto !important; padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow-x: auto; scrollbar-width: none; }
 .topbar-tabs::-webkit-scrollbar { display: none; }
 .topbar-tabs button { flex: 0 0 auto; min-height: 32px; padding: 7px 13px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: #dceaf0; border-radius: 10px; font-size: .78rem; font-weight: 800; }
@@ -160,3 +168,4 @@ body.camera-open { overflow: hidden; }
 .camera-reticle { position: absolute; width: min(72vw, 340px); aspect-ratio: 1; border: 3px solid #f1c84b; border-radius: 20px; box-shadow: 0 0 0 9999px rgba(0,0,0,.24); pointer-events: none; }
 .camera-help { margin: 0; padding: 15px 16px max(16px, env(safe-area-inset-bottom)); background: #061b2b; color: #d7e7ed; text-align: center; font-size: .9rem; }
 @media (max-width: 760px) { body[data-app="payment"] .top { flex-wrap: wrap; } body[data-app="payment"] .topbar-tabs { order: 20; flex: 1 0 100%; width: 100%; margin: 0 !important; padding-top: 2px !important; } }
+@media (max-width: 760px) { body[data-app="verification"] .top { flex-wrap: wrap; min-height: 52px; padding: 6px 9px; } body[data-app="verification"] .verification-top-tabs { order: 20; flex: 1 0 100%; width: 100%; justify-content: center; } body[data-app="verification"] .verification-top-tabs button { flex: 1; min-height: 30px; padding: 5px 8px; } body[data-app="verification"] .top-sync-button { order: 21; display: inline-flex; min-height: 32px; padding: 6px 12px; margin-left: auto; } body[data-app="verification"] .session-bar { order: 22; margin-left: 0 !important; } }

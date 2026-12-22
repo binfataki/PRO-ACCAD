@@ -101,6 +101,9 @@
   }
   const renderWithoutDate=render;render=function(){const originalRows=state.rows;state.rows=originalRows.filter(dateAllowed);try{renderWithoutDate();}finally{state.rows=originalRows;}};
   compactDashboardChrome();
+  // Construire les filtres avant toute lecture de données : même si la
+  // synchronisation échoue, le dashboard doit toujours afficher ses filtres.
+  ensureFilters();
   ensureDeclarationTable();
   ensureVerificationTab();
   ensurePaymentPagination();

@@ -38,18 +38,27 @@
   function cachedReceipt(raw, data) { const text = String(raw || '').trim(); let number = text; try { const parsed = window.AccadCore.parsePayload(text); number = parsed.fields?.R || text; } catch (_) {} return (data.recus || []).find(r => String(r.NUMERO_RECU || '').trim() === String(number).trim()); }
   function qrMatchesCachedReceipt(scanned, receipt) {
     const storedText = String(receipt?.QR_PAYLOAD || '').trim();
-    if (!storedText) return false;
+    // Sans QR enregistré dans le cache, on ne conclut pas à une falsification :
+    // le serveur reste l'autorité dès que la connexion est disponible.
+    if (!storedText) return null;
     const scannedQr = parsedQr(scanned), storedQr = parsedQr(storedText);
-    if (!scannedQr.ok || !storedQr.ok) return false;
+    if (!scannedQr.ok || !storedQr.ok) return null;
     const a = scannedQr.fields, b = storedQr.fields;
-    // On compare les données du reçu, pas les chaînes brutes : une même émission
-    // peut être stockée avec un format QR différent (ancienne/nouvelle version).
-    if (!['R', 'D', 'M', 'T'].every(key => String(a[key] || '') === String(b[key] || ''))) return false;
-    if (a.A !== undefined && b.A !== undefined && String(a.A) !== String(b.A)) return false;
-    if (a.E !== undefined && b.E !== undefined && String(a.E) !== String(b.E)) return false;
-    if (a.P !== undefined && b.P !== undefined && String(a.P) !== String(b.P)) return false;
-    // Les anciens QR signés doivent conserver la même signature lorsqu'elle existe.
-    if (a.S && b.S && String(a.S) !== String(b.S)) return false;
+    // Comparaison des données décodées, jamais des chaînes QR brutes.
+    // Les formats anciens et nouveaux peuvent représenter le même reçu.
+    const norm = (key, value) => {
+      const text = String(value == null ? '' : value).trim();
+      if (key === 'R' || key === 'D' || key === 'A' || key === 'P') return text.toUpperCase();
+      if (key === 'M') return Number.isFinite(Number(text)) ? Number(text).toFixed(2) : text;
+      return text;
+    };
+    if (!['R', 'D', 'M', 'T'].every(key => norm(key, a[key]) === norm(key, b[key]))) return false;
+    // Les champs étendus sont comparés seulement lorsqu’ils existent dans les
+    // deux versions du QR. Cela évite de rejeter un ancien QR valide parce que
+    // le cache conserve encore le format court.
+    if (a.A !== undefined && b.A !== undefined && norm('A', a.A) !== norm('A', b.A)) return false;
+    if (a.E !== undefined && b.E !== undefined && norm('E', a.E) !== norm('E', b.E)) return false;
+    if (a.P !== undefined && b.P !== undefined && norm('P', a.P) !== norm('P', b.P)) return false;
     return true;
   }
   function showReceipt(raw, data) {
@@ -77,11 +86,14 @@
   if (verificationPanels.length > 1) {
     verificationPanels[0].id = 'verification-panel-form';
     verificationPanels[1].id = 'verification-panel-history';
-    const nav = document.createElement('nav');
-    nav.className = 'app-tabs';
-    nav.setAttribute('aria-label', 'Navigation de la vérification');
-    nav.innerHTML = '<button type="button" data-verification-panel="verification-panel-form">Vérification</button><button type="button" data-verification-panel="verification-panel-history">Historique</button>';
-    document.querySelector('main').prepend(nav);
+    const nav = document.querySelector('.verification-top-tabs') || (() => {
+      const fallback = document.createElement('nav');
+      fallback.className = 'verification-top-tabs';
+      fallback.setAttribute('aria-label', 'Navigation de la vérification');
+      fallback.innerHTML = '<button type="button" data-verification-panel="verification-panel-form">Vérification</button><button type="button" data-verification-panel="verification-panel-history">Historique</button>';
+      document.querySelector('.top')?.appendChild(fallback);
+      return fallback;
+    })();
     const activate = id => {
       const target = document.getElementById(id) || verificationPanels[0];
       verificationPanels.forEach(panel => { panel.hidden = panel !== target; });
@@ -95,7 +107,8 @@
     VALIDE:           { tone: 'ok',   title: 'REÇU VALIDE',            text: 'Paiement complet confirmé. Le bon peut être délivré.' },
     DOUBLON:          { tone: 'warn', title: 'REÇU DÉJÀ CONTRÔLÉ',     text: 'Ce reçu a déjà été présenté. Ne le validez pas une seconde fois.' },
     PAIEMENT_PARTIEL: { tone: 'warn', title: 'PAIEMENT INCOMPLET',     text: 'Le montant attendu pour ce dossier n’est pas atteint.' },
-    FALSIFIE:         { tone: 'bad',  title: 'REÇU FALSIFIÉ',          text: 'Signature ou données incohérentes. Refusez ce reçu.' },
+    FALSIFIE:         { tone: 'bad',  title: 'REÇU FALSIFIÉ',          text: 'Signature officiellement invalide. Refusez ce reçu.' },
+    QR_NON_CONFORME:  { tone: 'bad',  title: 'QR NON CONFORME',        text: 'Le QR ne correspond pas au reçu synchronisé. Prenez une photo pour audit.' },
     FORMAT_INVALIDE:  { tone: 'bad',  title: 'QR NON RECONNU',         text: 'Ce QR n’est pas un reçu ACCAD TRACE PRO.' },
     VERSION_NON_SUPPORTEE: { tone: 'bad', title: 'VERSION DE QR INCONNUE', text: 'Mettez l’application à jour.' },
     INCONNU:          { tone: 'bad',  title: 'REÇU INCONNU',           text: 'Aucun reçu ne porte ce numéro dans la base.' },
@@ -113,7 +126,7 @@
     } else if (response.result === 'VALIDE' && stored.NUMERO_RECU) {
       extra = '<p>Reçu <b>' + esc(stored.NUMERO_RECU) + '</b><br>' + esc(stored['ID DECLARATION'] || '') + '</p>';
     }
-    const suspicious = ['DOUBLON', 'FALSIFIE'].includes(response.result);
+    const suspicious = ['DOUBLON', 'FALSIFIE', 'QR_NON_CONFORME', 'FORMAT_INVALIDE', 'INCONNU'].includes(response.result);
     result.innerHTML = '<div class="result-card ' + outcome.tone + '" role="status"><h2>' + esc(outcome.title) + '</h2><p>' + esc(outcome.text) + '</p>' + extra + '<button type="button" class="secondary" id="view-verified-receipt">Voir le reçu</button>' + (suspicious ? '<p class="notice warn"><b>Audit requis :</b> prenez une photo du reçu avec l’appareil photo du téléphone, puis envoyez-la par WhatsApp ou par le canal d’audit prévu.</p>' : '') + '</div>';
     document.querySelector('#view-verified-receipt').onclick = () => showReceipt(scanned || shown, {...readCache(), recus: stored.NUMERO_RECU ? [stored, ...(readCache().recus || []).filter(r => r.NUMERO_RECU !== stored.NUMERO_RECU)] : (readCache().recus || [])});
     recent.unshift({ at: new Date(), label: shown, title: outcome.title, tone: outcome.tone });
@@ -128,39 +141,41 @@
     const parsed = isQr ? parsedQr(value) : {ok: false};
     const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
     if (isQr && !parsed.ok) { render({result: 'FORMAT_INVALIDE', details: {}}, 'QR', value); setStatus('QR non reconnu.', true); input.value = ''; return; }
-    const local = cachedReceipt(value, cacheData);
-    if (isQr && local && !qrMatchesCachedReceipt(value, local)) {
-      render({result: 'FALSIFIE', details: {receipt: local}}, number, value); setStatus('Le contenu du QR ne correspond pas exactement au reçu en cache.', true); input.value = ''; return;
-    }
+    // Priorité n°1 : un reçu émis après la dernière synchronisation doit
+    // toujours provoquer une mise à jour avant toute autre conclusion locale.
     if (isQr && qrIsNewerThanCache(parsed.fields)) {
       render({result: 'MISE_A_JOUR_REQUISE', details: {}}, number, value); setStatus('Synchronisez la base avant de retenter ce scan.', true); input.value = ''; return;
     }
-    const previousLocal = (cacheData.verifications || []).find(v => String(v.NUMERO_RECU || '') === String(number) && String(v.LIEU || '').toUpperCase() === String(place).toUpperCase());
+    const local = cachedReceipt(value, cacheData);
+    const qrMatch = isQr && local ? qrMatchesCachedReceipt(value, local) : null;
+    if (isQr && local && qrMatch === false) {
+      render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne correspond pas au reçu synchronisé.', true); input.value = ''; return;
+    }
+    // Une ancienne erreur de comparaison ne doit pas bloquer le nouveau
+    // contrôle comme s’il s’agissait d’un doublon réellement validé.
+    const previousLocal = (cacheData.verifications || []).find(v =>
+      String(v.NUMERO_RECU || '') === String(number) &&
+      !['FALSIFIE', 'QR_NON_CONFORME', 'FORMAT_INVALIDE', 'INCONNU', 'MISE_A_JOUR_REQUISE'].includes(String(v.RESULTAT || '').toUpperCase())
+    );
     if (previousLocal) {
       render({result: 'DOUBLON', details: {premierLieu: previousLocal.LIEU, premiereDate: previousLocal.DATE, premierAgent: previousLocal.ID_AGENT}}, number, value);
       setStatus('Ce reçu a déjà été scanné sur ce site. Photo obligatoire pour audit.', true); input.value = ''; return;
     }
-    const request = isQr
-      ? api.request('verification.qr', { verification: { payload: value, LIEU_VERIFICATION: place } })
-      : api.request('verification.create', { verification: { NUMERO_RECU: value.toUpperCase(), LIEU_VERIFICATION: place } });
-    if (navigator.onLine === false && local) {
+    // Le contrôle est volontairement local : la synchronisation a déjà fourni
+    // les reçus nécessaires. Aucun appel serveur ne doit être fait au scan.
+    if (local) {
+      if (isQr && qrMatch === null) {
+        render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne peut pas être comparé au reçu synchronisé.', true); input.value = ''; return;
+      }
       const payment = (cacheData.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(local.NUMERO_RECU || ''));
       const declaration = (cacheData.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(local['ID DECLARATION'] || ''));
       const valid = String(local.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE';
       await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME');
       render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, number, value);
-      setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Reçu non conforme dans la copie locale.', !valid); input.value = ''; return;
+      setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Paiement non confirmé dans la copie locale.', !valid); input.value = ''; return;
     }
-    try {
-      const response = await busy(form.querySelector('button[type="submit"]'), 'Vérification…', () => request);
-      render(response, isQr ? (window.AccadCore.parsePayload(value).fields || {}).R || 'QR' : value.toUpperCase(), value);
-      if (response.verification) await rememberVerification(response.verification, number, response.result);
-      setStatus('');
-    } catch (error) {
-      const cached = cacheData, receipt = cachedReceipt(value, cached), payment = receipt && (cached.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(receipt.NUMERO_RECU || '')), declaration = receipt && (cached.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(receipt['ID DECLARATION'] || ''));
-      if (receipt) { const valid = String(receipt.STATUT || '').toUpperCase() === 'ACTIF' && String(payment?.STATUT || '').toUpperCase() === 'CONFIRME' && String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PAYE'; await rememberVerification(null, number, valid ? 'VALIDE' : 'NON_CONFIRME'); render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt}}, number, value); setStatus(valid ? 'Reçu conforme hors connexion.' : 'Reçu non conforme hors connexion.', !valid); }
-      else { result.innerHTML = ''; setStatus(error.message, true); }
-    }
+    render({result: 'INCONNU', details: {}}, number, value);
+    setStatus('Ce reçu n’est pas présent dans la base synchronisée. Synchronisez avant de contrôler.', true);
     input.value = '';
   }
 

@@ -26,7 +26,7 @@ const head = (title) => `<!doctype html>
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
 <link rel="stylesheet" href="../shared/styles.css">
 <link rel="stylesheet" href="../shared/app.css">
-<link rel="stylesheet" href="../shared/redesign.css?v=33">
+<link rel="stylesheet" href="../shared/redesign.css?v=34">
 <title>${title}</title>
 </head>`;
 
@@ -90,7 +90,7 @@ ${core}
 function verificationPage(v) {
   return `${head('ACCAD TRACE PRO · Vérification ' + v.label)}
 <body data-app="verification" data-location="${v.location}">
-<header class="top"><div class="brand" data-brand></div><span>VÉRIFICATION · ${v.label.toUpperCase()}</span></header>
+<header class="top"><div class="brand" data-brand></div><span>VÉRIFICATION · ${v.label.toUpperCase()}</span><nav class="verification-top-tabs" aria-label="Navigation de la vérification"><button type="button" data-verification-panel="verification-panel-form">Vérification</button><button type="button" data-verification-panel="verification-panel-history">Historique</button></nav><button type="button" id="sync-btn" class="top-sync-button">Synchroniser</button></header>
 <main class="wrap">
 <section class="panel">
 <h1>Vérifier un reçu</h1>
@@ -99,7 +99,7 @@ function verificationPage(v) {
 <button type="button" id="manual-toggle" class="manual-toggle">Saisir le numéro du reçu</button>
 <form id="form" novalidate hidden>
 <label class="field">Numéro de reçu<input id="code" autocomplete="off" autocapitalize="characters" required></label>
-<div class="actions"><button type="submit">Vérifier le numéro</button><button type="button" class="secondary" id="sync-btn">Synchroniser la base</button></div>
+<div class="actions"><button type="submit">Vérifier le numéro</button></div>
 </form>
 <video id="scan-video" class="scan-frame" playsinline hidden></video>
 <div data-status></div>
@@ -114,7 +114,7 @@ ${core}
 <script src="../shared/accad-receipt.js?v=32"></script>
 <script src="../shared/vendor/jsQR.js?v=32"></script>
 <script src="../shared/accad-scanner.js?v=32"></script>
-<script src="../shared/verification.js?v=33"></script>
+<script src="../shared/verification.js?v=34"></script>
 </body>
 </html>
 `;
