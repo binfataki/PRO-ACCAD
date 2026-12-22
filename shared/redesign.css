@@ -65,12 +65,12 @@ button.secondary:hover { background: #dbe8ed; }
 .qr { border: 1px solid var(--line); background: #f7fafb; }
 .row, .payment-history-row { border-color: var(--line); }
 .top-sync-button { border: 1px solid rgba(255,255,255,.25); }
-body[data-app="payment"] .top { min-height: 58px; padding: 8px clamp(12px, 2.5vw, 28px); gap: 10px; flex-wrap: wrap; align-content: center; }
+body[data-app="payment"] .top { min-height: 58px; padding: 7px clamp(10px, 2vw, 24px); gap: 10px; flex-wrap: nowrap; align-content: center; }
 body[data-app="payment"] .top .brand img { width: 38px; height: 38px; border-radius: 11px; }
 body[data-app="payment"] .top > span { font-size: .76rem; line-height: 1.1; }
 body[data-app="payment"] .top .sync-indicator { font-size: .68rem; margin-left: auto; }
 body[data-app="payment"] .top .session-bar { font-size: .7rem; }
-.topbar-tabs { position: static !important; order: 20; display: flex !important; flex: 1 0 100%; width: 100%; margin: 0 !important; padding: 4px 0 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow-x: auto; scrollbar-width: none; }
+.topbar-tabs { position: static !important; order: 0; display: flex !important; flex: 1 1 auto; width: auto; min-width: 0; margin: 0 0 0 auto !important; padding: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; overflow-x: auto; scrollbar-width: none; }
 .topbar-tabs::-webkit-scrollbar { display: none; }
 .topbar-tabs button { flex: 0 0 auto; min-height: 32px; padding: 7px 13px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.07); color: #dceaf0; border-radius: 10px; font-size: .78rem; font-weight: 800; }
 .topbar-tabs button.active { background: var(--ink-3); border-color: var(--cyan); color: #fff; box-shadow: inset 0 -2px var(--brass); }
@@ -139,3 +139,24 @@ body[data-app="payment"] .top .session-bar { font-size: .7rem; }
   .dashboard-filterbar .field:first-of-type { flex-basis: 190px; min-width: 190px; }
 }
 .payment-order-toggle{display:flex;gap:8px;align-items:end;margin:0 0 14px}.payment-order-toggle button{flex:1;min-height:42px}.payment-order-toggle button.active{background:#176fa5;color:#fff;border-color:#176fa5}
+
+/* Vérification : le scan est l’action principale, la caméra devient un vrai écran. */
+body[data-app="verification"] .panel:first-child { text-align: center; }
+body[data-app="verification"] .panel:first-child h1, body[data-app="verification"] .panel:first-child > p { text-align: left; }
+.scan-primary { display: flex; align-items: center; justify-content: center; gap: 12px; width: min(100%, 430px); min-height: 68px; margin: 24px auto 12px; font-size: 1.12rem; background: var(--ink-3); box-shadow: 0 12px 24px rgba(18,58,87,.2); }
+.scan-primary span { font-size: 1.7rem; line-height: 1; }
+.manual-toggle { min-height: 34px; padding: 7px 12px; background: transparent; color: var(--ink-3); box-shadow: none; font-size: .86rem; text-decoration: underline; }
+.manual-toggle:hover { background: #edf6f8; box-shadow: none; }
+body.camera-open { overflow: hidden; }
+.camera-screen { position: fixed; inset: 0; z-index: 1000; display: grid; grid-template-rows: auto 1fr auto; background: #061b2b; color: #fff; }
+.camera-screen[hidden] { display: none; }
+.camera-screen-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 66px; padding: max(12px, env(safe-area-inset-top)) 16px 12px; background: #061b2b; }
+.camera-screen-head strong { font-size: 1.05rem; }
+.camera-screen-head button { min-height: 42px; padding: 9px 13px; border: 1px solid rgba(255,255,255,.22); background: rgba(255,255,255,.1); color: #fff; box-shadow: none; }
+.camera-screen-head .camera-back { font-size: 1.6rem; width: 44px; padding: 0; }
+.camera-screen-head .camera-torch { font-size: .78rem; }
+.camera-view { position: relative; min-height: 0; display: grid; place-items: center; overflow: hidden; background: #000; }
+.camera-screen-video { width: 100%; height: 100%; object-fit: cover; }
+.camera-reticle { position: absolute; width: min(72vw, 340px); aspect-ratio: 1; border: 3px solid #f1c84b; border-radius: 20px; box-shadow: 0 0 0 9999px rgba(0,0,0,.24); pointer-events: none; }
+.camera-help { margin: 0; padding: 15px 16px max(16px, env(safe-area-inset-bottom)); background: #061b2b; color: #d7e7ed; text-align: center; font-size: .9rem; }
+@media (max-width: 760px) { body[data-app="payment"] .top { flex-wrap: wrap; } body[data-app="payment"] .topbar-tabs { order: 20; flex: 1 0 100%; width: 100%; margin: 0 !important; padding-top: 2px !important; } }

@@ -8,8 +8,9 @@
   const { $, busy, escapeHtml: esc } = window.ACCAD_UI;
   const api = window.ACCAD_API;
   const place = document.body.dataset.location;
-  const form = $('#form'), input = $('#code'), result = $('#result'), video = $('#scan-video'), scanButton = $('#scan-btn'), syncButton = $('#sync-btn'), log = $('#log');
+  const form = $('#form'), input = $('#code'), result = $('#result'), video = $('#scan-video'), scanButton = $('#scan-btn'), syncButton = $('#sync-btn'), manualToggle = $('#manual-toggle'), log = $('#log');
   let stopScan = null;
+  let cameraVideo = null;
   const recent = [];
   let cacheData = (() => { try { return JSON.parse(localStorage.getItem('accad-trace-pro-verification-cache-v1') || '{}'); } catch (_) { return {}; } })();
   const readCache = () => cacheData;
@@ -35,6 +36,22 @@
     await persistLocalCache();
   };
   function cachedReceipt(raw, data) { const text = String(raw || '').trim(); let number = text; try { const parsed = window.AccadCore.parsePayload(text); number = parsed.fields?.R || text; } catch (_) {} return (data.recus || []).find(r => String(r.NUMERO_RECU || '').trim() === String(number).trim()); }
+  function qrMatchesCachedReceipt(scanned, receipt) {
+    const storedText = String(receipt?.QR_PAYLOAD || '').trim();
+    if (!storedText) return false;
+    const scannedQr = parsedQr(scanned), storedQr = parsedQr(storedText);
+    if (!scannedQr.ok || !storedQr.ok) return false;
+    const a = scannedQr.fields, b = storedQr.fields;
+    // On compare les données du reçu, pas les chaînes brutes : une même émission
+    // peut être stockée avec un format QR différent (ancienne/nouvelle version).
+    if (!['R', 'D', 'M', 'T'].every(key => String(a[key] || '') === String(b[key] || ''))) return false;
+    if (a.A !== undefined && b.A !== undefined && String(a.A) !== String(b.A)) return false;
+    if (a.E !== undefined && b.E !== undefined && String(a.E) !== String(b.E)) return false;
+    if (a.P !== undefined && b.P !== undefined && String(a.P) !== String(b.P)) return false;
+    // Les anciens QR signés doivent conserver la même signature lorsqu'elle existe.
+    if (a.S && b.S && String(a.S) !== String(b.S)) return false;
+    return true;
+  }
   function showReceipt(raw, data) {
     const old = document.querySelector('#verified-receipt'); if (old) old.remove();
     const receipt = cachedReceipt(raw, data), declaration = receipt && (data.declarations || []).find(r => String(r['ID DECLARATION'] || '') === String(receipt['ID DECLARATION'] || '')),
@@ -112,7 +129,7 @@
     const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
     if (isQr && !parsed.ok) { render({result: 'FORMAT_INVALIDE', details: {}}, 'QR', value); setStatus('QR non reconnu.', true); input.value = ''; return; }
     const local = cachedReceipt(value, cacheData);
-    if (isQr && local && String(local.QR_PAYLOAD || '') !== value) {
+    if (isQr && local && !qrMatchesCachedReceipt(value, local)) {
       render({result: 'FALSIFIE', details: {receipt: local}}, number, value); setStatus('Le contenu du QR ne correspond pas exactement au reçu en cache.', true); input.value = ''; return;
     }
     if (isQr && qrIsNewerThanCache(parsed.fields)) {
@@ -150,16 +167,28 @@
   form.addEventListener('submit', event => { event.preventDefault(); verify(input.value); });
 
 
-  function stopCamera() { if (stopScan) { stopScan(); stopScan = null; } video.hidden = true; scanButton.textContent = 'Scanner le QR'; const torch = $('#torch-btn'); if (torch) torch.hidden = true; }
-  const torchButton = document.createElement('button'); torchButton.type = 'button'; torchButton.className = 'secondary'; torchButton.id = 'torch-btn'; torchButton.textContent = 'Activer la torche'; torchButton.hidden = true; scanButton?.insertAdjacentElement('afterend', torchButton);
-  scanButton.addEventListener('click', () => {
-    if (stopScan) { stopCamera(); return; }
-    video.hidden = false; scanButton.textContent = 'Arrêter le scan';
-    stopScan = window.AccadScanner.start(video, text => { stopCamera(); verify(text); }, {
-      onReady: camera => { torchButton.hidden = false; torchButton.disabled = !camera.hasTorch; torchButton.textContent = camera.hasTorch ? 'Activer la torche' : 'Torche indisponible sur cet appareil'; torchButton.onclick = () => { if (!camera.hasTorch) return; const on = camera.toggleTorch(); torchButton.textContent = on ? 'Éteindre la torche' : 'Activer la torche'; }; },
+  const cameraScreen = document.createElement('section');
+  cameraScreen.className = 'camera-screen'; cameraScreen.hidden = true; cameraScreen.setAttribute('aria-label', 'Scanner un reçu');
+  cameraScreen.innerHTML = '<div class="camera-screen-head"><button type="button" class="camera-back" aria-label="Retour">←</button><strong>Scanner le QR</strong><button type="button" class="camera-torch" hidden>Activer la torche</button></div><div class="camera-view"><video class="camera-screen-video" playsinline></video><div class="camera-reticle" aria-hidden="true"></div></div><p class="camera-help">Placez le QR dans le cadre</p>';
+  document.body.appendChild(cameraScreen);
+  cameraVideo = cameraScreen.querySelector('.camera-screen-video');
+  const backButton = cameraScreen.querySelector('.camera-back'), torchButton = cameraScreen.querySelector('.camera-torch');
+  function stopCamera() {
+    if (stopScan) { stopScan(); stopScan = null; }
+    cameraScreen.hidden = true; document.body.classList.remove('camera-open');
+    if (cameraVideo) { cameraVideo.pause(); cameraVideo.srcObject = null; }
+    torchButton.hidden = true; torchButton.disabled = false; torchButton.textContent = 'Activer la torche';
+  }
+  function openCamera() {
+    cameraScreen.hidden = false; document.body.classList.add('camera-open');
+    stopScan = window.AccadScanner.start(cameraVideo, text => { stopCamera(); verify(text); }, {
+      onReady: camera => { torchButton.hidden = false; torchButton.disabled = !camera.hasTorch; torchButton.textContent = camera.hasTorch ? 'Activer la torche' : 'Torche indisponible'; torchButton.onclick = () => { if (!camera.hasTorch) return; const on = camera.toggleTorch(); torchButton.textContent = on ? 'Éteindre la torche' : 'Activer la torche'; }; },
       onError: error => { stopCamera(); setStatus('Caméra indisponible : ' + error.message + '. Utilisez la saisie manuelle.', true); }
     });
-  });
+  }
+  scanButton.addEventListener('click', openCamera);
+  backButton.addEventListener('click', stopCamera);
+  manualToggle?.addEventListener('click', () => { form.hidden = !form.hidden; manualToggle.textContent = form.hidden ? 'Saisir le numéro du reçu' : 'Masquer la saisie'; if (!form.hidden) input.focus(); });
   async function refreshCache(silent) {
     try { const data = await api.request('sync', {}); await saveCache(data); if (!silent) setStatus(`Base synchronisée : ${(data.recus || []).length} reçus, ${(data.paiements || []).length} paiements et ${(data.declarations || []).length} déclarations conservés hors connexion.`); return data; }
     catch (error) { if (!silent) setStatus(error.message, true); return null; }

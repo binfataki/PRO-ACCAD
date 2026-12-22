@@ -26,7 +26,7 @@ const head = (title) => `<!doctype html>
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
 <link rel="stylesheet" href="../shared/styles.css">
 <link rel="stylesheet" href="../shared/app.css">
-<link rel="stylesheet" href="../shared/redesign.css?v=32">
+<link rel="stylesheet" href="../shared/redesign.css?v=33">
 <title>${title}</title>
 </head>`;
 
@@ -94,10 +94,12 @@ function verificationPage(v) {
 <main class="wrap">
 <section class="panel">
 <h1>Vérifier un reçu</h1>
-<p class="muted">Scannez le QR du reçu. À défaut, saisissez son numéro. Un reçu ne peut être validé qu’une seule fois.</p>
-<form id="form" novalidate>
-<label class="field">QR ou numéro de reçu<input id="code" autocomplete="off" autocapitalize="characters" required></label>
-<div class="actions"><button type="submit">Vérifier</button><button type="button" class="secondary" id="scan-btn">Scanner le QR</button><button type="button" class="secondary" id="sync-btn">Synchroniser la base</button></div>
+<p class="muted">Scannez le QR du reçu pour commencer. La saisie manuelle reste disponible si nécessaire.</p>
+<button type="button" id="scan-btn" class="scan-primary"><span aria-hidden="true">⌗</span> Scanner le QR</button>
+<button type="button" id="manual-toggle" class="manual-toggle">Saisir le numéro du reçu</button>
+<form id="form" novalidate hidden>
+<label class="field">Numéro de reçu<input id="code" autocomplete="off" autocapitalize="characters" required></label>
+<div class="actions"><button type="submit">Vérifier le numéro</button><button type="button" class="secondary" id="sync-btn">Synchroniser la base</button></div>
 </form>
 <video id="scan-video" class="scan-frame" playsinline hidden></video>
 <div data-status></div>
@@ -112,7 +114,7 @@ ${core}
 <script src="../shared/accad-receipt.js?v=32"></script>
 <script src="../shared/vendor/jsQR.js?v=32"></script>
 <script src="../shared/accad-scanner.js?v=32"></script>
-<script src="../shared/verification.js?v=32"></script>
+<script src="../shared/verification.js?v=33"></script>
 </body>
 </html>
 `;
