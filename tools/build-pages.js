@@ -32,7 +32,7 @@ const head = (title) => `<!doctype html>
 
 // Le magasin local doit être chargé avant session.js : une connexion hors ligne
 // doit pouvoir vérifier l'agent dans IndexedDB sans appeler l'API.
-const core = ['config', 'api', 'ui', 'offline-store', 'session'].map(f => `<script src="../shared/${f}.js?v=36"></script>`).join('\n');
+const core = ['config', 'api', 'ui', 'offline-store', 'session'].map(f => `<script src="../shared/${f}.js?v=38"></script>`).join('\n');
 
 function paymentPage(p) {
   return `${head('ACCAD TRACE PRO · Paiement ' + p.label)}
@@ -134,7 +134,7 @@ function write(dir, files) {
   fs.mkdirSync(path.join(root, dir), { recursive: true });
   Object.keys(files).forEach(name => fs.writeFileSync(path.join(root, dir, name), files[name]));
 }
-const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js?v=36');\n";
+const sw = "/* Généré par tools/build-pages.js */\nimportScripts('../shared/sw-core.js?v=38');\n";
 
 PAYMENT.forEach(p => write(p.dir, { 'index.html': paymentPage(p), 'manifest.json': manifest('ACCAD TRACE PRO · Paiement ' + p.label, 'Paiement ' + p.label), 'sw.js': sw }));
 VERIFICATION.forEach(v => write(v.dir, { 'index.html': verificationPage(v), 'manifest.json': manifest('ACCAD TRACE PRO · Vérification ' + v.label, 'Vérif. ' + v.label), 'sw.js': sw }));

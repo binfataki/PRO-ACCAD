@@ -25,17 +25,10 @@
   const adminOnly = body.dataset.app === 'dashboard';
   const preAuthVerification = body.dataset.app === 'verification';
   const scope = body.dataset.service || body.dataset.location || '';
-  // Les PWA de vérification sont entièrement pré-authentifiées pour le
-  // contrôle local et la synchronisation de leur cache. Aucun formulaire de
-  // connexion ne doit être injecté dans la page du scanner.
-  if (preAuthVerification) {
-    main.hidden = false;
-    const savedVerificationSession = api.session.get();
-    if (savedVerificationSession) window.ACCAD_SESSION = savedVerificationSession;
-    resolveReady(savedVerificationSession || null);
-    return;
-  }
-  main.hidden = true;
+  // La vérification et la synchronisation sont possibles sans connexion.
+  // La connexion reste toutefois disponible sur demande, sans afficher le
+  // formulaire au-dessus du scanner par défaut.
+  main.hidden = !preAuthVerification;
 
   const gate = document.createElement('section');
   gate.className = 'panel auth-gate';
@@ -44,8 +37,23 @@
     '<form id="auth-form" autocomplete="off"><label class="field">ID agent<input name="agentId" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>' +
     '<label class="field">Code agent<input name="agentCode" type="password" inputmode="numeric" autocomplete="off" required></label>' +
     '<button>Se connecter</button><div data-auth-status></div></form></div>';
+  gate.hidden = preAuthVerification;
   main.parentNode.insertBefore(gate, main);
   const authStatus = gate.querySelector('[data-auth-status]');
+
+  let loginToggle = null;
+  if (preAuthVerification) {
+    loginToggle = document.createElement('button');
+    loginToggle.type = 'button';
+    loginToggle.className = 'secondary auth-toggle';
+    loginToggle.textContent = 'Se connecter';
+    loginToggle.addEventListener('click', () => {
+      gate.hidden = !gate.hidden;
+      loginToggle.textContent = gate.hidden ? 'Se connecter' : 'Fermer la connexion';
+      if (!gate.hidden) gate.querySelector('[name="agentId"]')?.focus();
+    });
+    (document.querySelector('.top') || main).appendChild(loginToggle);
+  }
 
   function showError(message) { authStatus.className = 'notice error'; authStatus.textContent = message; }
 
@@ -86,6 +94,7 @@
     gate.remove();
     main.hidden = false;
     resolveReady(session);
+    window.dispatchEvent(new CustomEvent('accad:session-ready', { detail: session }));
     return true;
   }
 
@@ -144,4 +153,5 @@
 
   const saved = api.session.get();
   if (saved) enter(saved);
+  else if (preAuthVerification) resolveReady(null);
 })();

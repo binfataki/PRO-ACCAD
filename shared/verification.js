@@ -282,4 +282,5 @@
     refreshCache(true);
     setInterval(() => { if (!document.hidden && navigator.onLine !== false) refreshCache(true); }, (window.ACCAD_TRACE_PRO.syncSeconds || 45) * 1000);
   });
+  window.addEventListener('accad:session-ready', () => refreshCache(false));
 })();
