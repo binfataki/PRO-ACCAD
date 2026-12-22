@@ -201,7 +201,7 @@
     const receipt = { numero: localReceiptNumber(stamp), idDeclaration: declaration['ID DECLARATION'], numeroE: declaration.NUMERO_E || '', montant: amount,
       categorie: declaration.CATEGORIE || '', description: description || '', reste: remaining, partiel: expected !== null && remaining > 0, agence: shortAgency(declaration.AGENCE), plaque: '',
       agent: window.ACCAD_SESSION.agent.ID_AGENT, dateHeure: stamp, site: SITE_PREFIX[service] || 'GUI', signature: '', statut: 'EN_ATTENTE' };
-    if (final) receipt.qrPayload = window.AccadCore.buildPayload({R: receipt.numero, A: receipt.agence, E: receipt.numeroE, D: receipt.idDeclaration, M: receipt.montant, T: receipt.dateHeure, P: 'F'});
+    if (final) receipt.qrPayload = window.AccadCore.buildReferencePayload({R: receipt.numero, E: receipt.numeroE, D: receipt.idDeclaration, T: receipt.dateHeure});
     return receipt;
   }
 

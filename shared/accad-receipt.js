@@ -35,7 +35,7 @@
       var p = Core.parsePayload(r.qrPayload);
       if (p.ok && p.fields.R === r.numero && p.fields.D === r.idDeclaration) return String(r.qrPayload).trim();
     }
-    try { return Core.buildPayload({ R: r.numero, A: shortAgency(r.agence), E: r.numeroE, D: r.idDeclaration, M: r.montant, T: r.dateHeure, P: 'F' }); }
+    try { return Core.buildReferencePayload({ R: r.numero, E: r.numeroE, D: r.idDeclaration, T: r.dateHeure }); }
     catch (_) { return ''; }
   }
 

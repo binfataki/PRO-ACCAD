@@ -34,14 +34,12 @@
     const date = receipt?.DATE_RECU || receipt?.DATE || payment.DATE;
     try {
       const timestamp = /^\d{8}T\d{6}$/.test(String(date || '')) ? String(date) : window.AccadCore.formatTimestamp(new Date(date));
-      return window.AccadCore.buildPayload({
+      return window.AccadCore.buildReferencePayload({
         R: receipt?.NUMERO_RECU,
         A: agency?.NOM_COURT || receipt?.AGENCE_COURT || declaration.AGENCE || receipt?.AGENCE,
         E: declaration.NUMERO_E,
         D: receipt?.['ID DECLARATION'] || declaration['ID DECLARATION'],
-        M: receipt?.MONTANT_RECU ?? receipt?.MONTANT ?? payment.MONTANT,
         T: timestamp,
-        P: 'F'
       });
     } catch (_) { return ''; }
   }
@@ -88,16 +86,9 @@
     // contient le QR original ; une date reconstruite depuis DATE_RECU/DATE
     // peut différer de quelques secondes ou de format sans que le reçu soit
     // falsifié.
-    if (!['R', 'D', 'M'].every(key => norm(key, a[key]) === norm(key, b[key]))) return false;
-    if (authoritative && norm('T', a.T) !== norm('T', b.T)) return false;
-    if (!authoritative) return true;
-    // Les champs étendus sont comparés seulement lorsqu’ils existent dans les
-    // deux versions du QR. Cela évite de rejeter un ancien QR valide parce que
-    // le cache conserve encore le format court.
-    if (a.A !== undefined && b.A !== undefined && norm('A', a.A) !== norm('A', b.A)) return false;
-    if (a.E !== undefined && b.E !== undefined && norm('E', a.E) !== norm('E', b.E)) return false;
-    if (a.P !== undefined && b.P !== undefined && norm('P', a.P) !== norm('P', b.P)) return false;
-    return true;
+    // Seul le numéro du reçu décide de la conformité. D/E servent à
+    // retrouver le dossier et T au contrôle de fraîcheur de la synchronisation.
+    return norm('R', a.R) === norm('R', b.R);
   }
   function showReceipt(raw, data) {
     const old = document.querySelector('#verified-receipt'); if (old) old.remove();
@@ -149,7 +140,7 @@
     QR_NON_CONFORME:  { tone: 'bad',  title: 'QR NON CONFORME',        text: 'Le QR ne correspond pas au reçu synchronisé. Prenez une photo pour audit.' },
     FORMAT_INVALIDE:  { tone: 'bad',  title: 'QR NON RECONNU',         text: 'Ce QR n’est pas un reçu ACCAD TRACE PRO.' },
     VERSION_NON_SUPPORTEE: { tone: 'bad', title: 'VERSION DE QR INCONNUE', text: 'Mettez l’application à jour.' },
-    INCONNU:          { tone: 'bad',  title: 'REÇU INCONNU',           text: 'Aucun reçu ne porte ce numéro dans la base.' },
+    INCONNU:          { tone: 'bad',  title: 'FRAUDE — REÇU INCONNU',   text: 'Ce numéro de reçu n’existe pas dans la base synchronisée. Prenez une photo du reçu pour audit.' },
     ANNULE:           { tone: 'bad',  title: 'REÇU ANNULÉ',            text: 'Ce reçu a été annulé. Refusez-le.' },
     NON_CONFIRME:     { tone: 'bad',  title: 'PAIEMENT NON CONFIRMÉ',  text: 'Le paiement lié à ce reçu n’est pas confirmé.' }
     ,MISE_A_JOUR_REQUISE: { tone: 'warn', title: 'MISE À JOUR REQUISE', text: 'Ce reçu a été émis après la dernière synchronisation. Synchronisez la base avant de recommencer.' }
@@ -175,7 +166,7 @@
   async function verify(text) {
     const value = String(text || '').trim();
     if (!value) return;
-    const isQr = /^AT\d+\|/.test(value);
+    const isQr = /^(?:AT\d+\|)?R:/.test(value);
     const parsed = isQr ? parsedQr(value) : {ok: false};
     const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
     if (isQr && !parsed.ok) { await rememberVerification(null, value, 'QR_NON_CONFORME', value); render({result: 'QR_NON_CONFORME', details: {}}, 'QR', value); setStatus('QR non conforme.', true); input.value = ''; return; }

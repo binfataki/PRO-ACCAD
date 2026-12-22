@@ -117,6 +117,15 @@
     return VERSION + '|R:' + f.R + '|D:' + f.D + '|M:' + f.M + '|T:' + f.T + '|S:' + signature;
   }
 
+  function buildReferencePayload(fields) {
+    var r = String(fields.R || '').trim(), d = String(fields.D || '').trim(), e = String(fields.E || '').trim(), t = String(fields.T || '').trim();
+    if (!RE_R.test(r)) throw new Error('NUMERO_RECU_INVALIDE');
+    if (!RE_D.test(d)) throw new Error('ID_DECLARATION_INVALIDE');
+    if (!RE_E.test(e)) throw new Error('NUMERO_E_INVALIDE');
+    if (!RE_T.test(t)) throw new Error('DATE_INVALIDE');
+    return 'R:' + r + '|D:' + d + '|E:' + e + '|T:' + t;
+  }
+
   /**
    * Lecture stricte. Renvoie { ok:true, fields:{R,D,M,T}, S } ou { ok:false, code }.
    * Codes : FORMAT_INVALIDE, VERSION_NON_SUPPORTEE.
@@ -125,21 +134,29 @@
     var s = String(text == null ? '' : text).trim();
     if (!s || s.length > MAX_PAYLOAD_LENGTH) return { ok: false, code: 'FORMAT_INVALIDE' };
     var parts = s.split('|');
+    // Nouveau QR minimal sans marqueur : R, D, E et T uniquement.
+    if (parts.length === 4 && parts[0].indexOf('R:') === 0 && parts[1].indexOf('D:') === 0 && parts[2].indexOf('E:') === 0 && parts[3].indexOf('T:') === 0) {
+      var reference = {};
+      [['R', 0], ['D', 1], ['E', 2], ['T', 3]].forEach(function (entry) { reference[entry[0]] = parts[entry[1]].substring(2); });
+      if (!RE_R.test(reference.R) || !RE_D.test(reference.D) || !RE_E.test(reference.E) || !RE_T.test(reference.T)) return { ok: false, code: 'FORMAT_INVALIDE' };
+      return { ok: true, fields: reference, S: '', version: '', simple: true, reference: true };
+    }
     if (parts[0] !== VERSION) {
       return { ok: false, code: /^AT\d+$/.test(parts[0]) ? 'VERSION_NON_SUPPORTEE' : 'FORMAT_INVALIDE' };
     }
+    var reference = false;
     var extended = parts.length === 8;
-    if (parts.length !== (extended ? 8 : 6)) return { ok: false, code: 'FORMAT_INVALIDE' };
-    var keys = extended ? ['R', 'A', 'E', 'D', 'M', 'T', 'P'] : ['R', 'D', 'M', 'T', 'S'], v = {};
+    if (parts.length !== (extended ? 8 : (reference ? 5 : 6))) return { ok: false, code: 'FORMAT_INVALIDE' };
+    var keys = extended ? ['R', 'A', 'E', 'D', 'M', 'T', 'P'] : (reference ? ['R', 'D', 'E', 'T'] : ['R', 'D', 'M', 'T', 'S']), v = {};
     for (var i = 0; i < keys.length; i++) {
       var p = parts[i + 1];
       if (p.charAt(0) !== keys[i] || p.charAt(1) !== ':') return { ok: false, code: 'FORMAT_INVALIDE' };
       v[keys[i]] = p.substring(2);
     }
-    if (!RE_R.test(v.R) || (extended && (!RE_A.test(v.A) || !RE_E.test(v.E) || v.P !== 'F')) || !RE_D.test(v.D) || !RE_M.test(v.M) || !RE_T.test(v.T) || (!extended && !RE_S.test(v.S))) {
+    if (!RE_R.test(v.R) || (extended && (!RE_A.test(v.A) || !RE_E.test(v.E) || v.P !== 'F')) || !RE_D.test(v.D) || (reference && !RE_E.test(v.E)) || (!reference && !extended && (!RE_M.test(v.M) || !RE_S.test(v.S))) || (extended && !RE_M.test(v.M)) || !RE_T.test(v.T)) {
       return { ok: false, code: 'FORMAT_INVALIDE' };
     }
-    return { ok: true, fields: extended ? { R: v.R, A: v.A, E: v.E, D: v.D, M: v.M, T: v.T, P: v.P } : { R: v.R, D: v.D, M: v.M, T: v.T }, S: extended ? '' : v.S, version: parts[0], simple: extended };
+    return { ok: true, fields: extended ? { R: v.R, A: v.A, E: v.E, D: v.D, M: v.M, T: v.T, P: v.P } : (reference ? { R: v.R, D: v.D, E: v.E, T: v.T } : { R: v.R, D: v.D, M: v.M, T: v.T }), S: extended || reference ? '' : v.S, version: parts[0], simple: extended || reference, reference: reference };
   }
 
   /** Comparaison en temps constant de deux chaînes. */
@@ -163,7 +180,7 @@
     VERSION: VERSION, SITES: SITES, UTC_OFFSET_MINUTES: UTC_OFFSET_MINUTES,
     formatAmount: formatAmount, formatTimestamp: formatTimestamp, displayTimestamp: displayTimestamp, displayDate: displayDate, displayDateTime: displayDateTime,
     normalizeFields: normalizeFields, canonical: canonical, base32: base32,
-    computeSignature: computeSignature, buildPayload: buildPayload, parsePayload: parsePayload,
+    computeSignature: computeSignature, buildPayload: buildPayload, buildReferencePayload: buildReferencePayload, parsePayload: parsePayload,
     safeEqual: safeEqual, diffFields: diffFields
   };
 });
