@@ -15,6 +15,7 @@
   let cacheData = (() => { try { return JSON.parse(localStorage.getItem('accad-trace-pro-verification-cache-v1') || '{}'); } catch (_) { return {}; } })();
   const readCache = () => cacheData;
   const saveCache = async data => {
+    data = enrichQrCache(data || {});
     const known = [...(cacheData.verifications || []), ...(data.verifications || [])];
     const verifications = [...new Map(known.map(v => [String(v.ID_VERIFICATION || `${v.NUMERO_RECU}|${v.LIEU}|${v.DATE}`), v])).values()];
     cacheData = {...data, verifications, syncedAt: new Date().toISOString()};
@@ -24,6 +25,33 @@
   };
   const persistLocalCache = async () => { localStorage.setItem('accad-trace-pro-verification-cache-v1', JSON.stringify(cacheData)); if (window.ACCAD_OFFLINE) await window.ACCAD_OFFLINE.save(place, cacheData); };
   const parsedQr = raw => { try { return window.AccadCore.parsePayload(String(raw || '').trim()); } catch (_) { return {ok: false}; } };
+  function receiptPayload(receipt, data) {
+    const stored = String(receipt?.QR_PAYLOAD || '').trim();
+    if (parsedQr(stored).ok) return stored;
+    const declaration = (data.declarations || []).find(row => String(row['ID DECLARATION'] || '') === String(receipt?.['ID DECLARATION'] || '')) || {};
+    const payment = (data.paiements || []).find(row => String(row.NUMERO_RECU || '') === String(receipt?.NUMERO_RECU || '')) || {};
+    const agency = (data.agences || []).find(row => String(row.NOM_AGENCE || '').trim().toUpperCase() === String(declaration.AGENCE || receipt?.AGENCE || '').trim().toUpperCase());
+    const date = receipt?.DATE_RECU || receipt?.DATE || payment.DATE;
+    try {
+      const timestamp = /^\d{8}T\d{6}$/.test(String(date || '')) ? String(date) : window.AccadCore.formatTimestamp(new Date(date));
+      return window.AccadCore.buildPayload({
+        R: receipt?.NUMERO_RECU,
+        A: agency?.NOM_COURT || receipt?.AGENCE_COURT || declaration.AGENCE || receipt?.AGENCE,
+        E: declaration.NUMERO_E,
+        D: receipt?.['ID DECLARATION'] || declaration['ID DECLARATION'],
+        M: receipt?.MONTANT_RECU ?? receipt?.MONTANT ?? payment.MONTANT,
+        T: timestamp,
+        P: 'F'
+      });
+    } catch (_) { return ''; }
+  }
+  function enrichQrCache(data) {
+    const index = (data.recus || []).map(receipt => {
+      const payload = receiptPayload(receipt, data), parsed = parsedQr(payload);
+      return parsed.ok ? { numero: receipt.NUMERO_RECU, payload, fields: parsed.fields } : null;
+    }).filter(Boolean);
+    return {...data, qrIndex: index};
+  }
   const qrIsNewerThanCache = fields => {
     if (!fields || !fields.T || !cacheData.syncedAt) return false;
     const t = fields.T.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/, '$1-$2-$3T$4:$5:$6+02:00');
@@ -36,8 +64,8 @@
     await persistLocalCache();
   };
   function cachedReceipt(raw, data) { const text = String(raw || '').trim(); let number = text; try { const parsed = window.AccadCore.parsePayload(text); number = parsed.fields?.R || text; } catch (_) {} return (data.recus || []).find(r => String(r.NUMERO_RECU || '').trim() === String(number).trim()); }
-  function qrMatchesCachedReceipt(scanned, receipt) {
-    const storedText = String(receipt?.QR_PAYLOAD || '').trim();
+  function qrMatchesCachedReceipt(scanned, receipt, data) {
+    const storedText = receiptPayload(receipt, data);
     // Sans QR enregistré dans le cache, on ne conclut pas à une falsification :
     // le serveur reste l'autorité dès que la connexion est disponible.
     if (!storedText) return null;
@@ -67,14 +95,14 @@
       payment = receipt && (data.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(receipt.NUMERO_RECU || ''));
     if (!receipt) { result.insertAdjacentHTML('afterend', '<section id="verified-receipt" class="panel"><p class="notice error">Ce reçu n’est pas présent dans la base synchronisée.</p></section>'); return; }
     if (window.AccadReceipt && window.AccadCore) {
-      const parsed = window.AccadCore.parsePayload(receipt.QR_PAYLOAD || raw || ''), fields = parsed.ok ? parsed.fields : {};
+      const parsed = window.AccadCore.parsePayload(receiptPayload(receipt, data) || raw || ''), fields = parsed.ok ? parsed.fields : {};
       const reste = receipt.RESTE_RECU === undefined || receipt.RESTE_RECU === null ? '' : receipt.RESTE_RECU;
       const view = { numero: receipt.NUMERO_RECU, idDeclaration: receipt['ID DECLARATION'], numeroE: declaration?.NUMERO_E || '',
         montant: fields.M || payment?.MONTANT || 0, montantAffiche: payment?.MONTANT ?? fields.M ?? 0,
         agence: declaration?.AGENCE || receipt.AGENCE || '', categorie: declaration?.CATEGORIE || receipt.CATEGORIE || '',
         description: receipt.DESCRIPTION_RECU || '', agent: payment?.ID_AGENT || '', site: receipt.SITE || 'GUI',
         dateHeure: fields.T || window.AccadCore.formatTimestamp(new Date(receipt.DATE || Date.now())),
-        signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? (receipt.QR_PAYLOAD || raw) : '',
+        signature: parsed.ok ? parsed.S : '', qrPayload: parsed.ok ? (receiptPayload(receipt, data) || raw) : '',
         partiel: Number(reste) > 0 || String(declaration?.STATUT_PAIEMENT || '').toUpperCase() === 'PARTIEL', reste: reste, statut: receipt.STATUT || 'ACTIF' };
       result.insertAdjacentHTML('afterend', '<section id="verified-receipt" class="panel"><h2>Reçu enregistré</h2><div class="receipt-preview"></div></section>');
       window.AccadReceipt.show(view, document.querySelector('#verified-receipt .receipt-preview'), { logoUrl: '../assets/receipt-logo-58mm-compact.png' })
@@ -147,7 +175,7 @@
       render({result: 'MISE_A_JOUR_REQUISE', details: {}}, number, value); setStatus('Synchronisez la base avant de retenter ce scan.', true); input.value = ''; return;
     }
     const local = cachedReceipt(value, cacheData);
-    const qrMatch = isQr && local ? qrMatchesCachedReceipt(value, local) : null;
+    const qrMatch = isQr && local ? qrMatchesCachedReceipt(value, local, cacheData) : null;
     if (isQr && local && qrMatch === false) {
       render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne correspond pas au reçu synchronisé.', true); input.value = ''; return;
     }
@@ -211,7 +239,7 @@
   syncButton?.addEventListener('click', async () => { syncButton.disabled = true; syncButton.textContent = 'Synchronisation…'; try { await refreshCache(false); } finally { syncButton.disabled = false; syncButton.textContent = 'Synchroniser la base'; } });
   window.ACCAD_AUTH_READY?.then(async () => {
     const stored = window.ACCAD_OFFLINE ? await window.ACCAD_OFFLINE.load(place).catch(() => null) : null;
-    if (stored) cacheData = stored;
+    if (stored) cacheData = enrichQrCache(stored);
     refreshCache(true);
     setInterval(() => { if (!document.hidden && navigator.onLine !== false) refreshCache(true); }, (window.ACCAD_TRACE_PRO.syncSeconds || 45) * 1000);
   });
