@@ -168,7 +168,7 @@
     const isQr = /^AT\d+\|/.test(value);
     const parsed = isQr ? parsedQr(value) : {ok: false};
     const number = isQr && parsed.ok ? parsed.fields.R : value.toUpperCase();
-    if (isQr && !parsed.ok) { render({result: 'FORMAT_INVALIDE', details: {}}, 'QR', value); setStatus('QR non reconnu.', true); input.value = ''; return; }
+    if (isQr && !parsed.ok) { await rememberVerification(null, value, 'QR_NON_CONFORME'); render({result: 'QR_NON_CONFORME', details: {}}, 'QR', value); setStatus('QR non conforme.', true); input.value = ''; return; }
     // Priorité n°1 : un reçu émis après la dernière synchronisation doit
     // toujours provoquer une mise à jour avant toute autre conclusion locale.
     if (isQr && qrIsNewerThanCache(parsed.fields)) {
@@ -177,15 +177,17 @@
     const local = cachedReceipt(value, cacheData);
     const qrMatch = isQr && local ? qrMatchesCachedReceipt(value, local, cacheData) : null;
     if (isQr && local && qrMatch === false) {
+      await rememberVerification(null, number, 'QR_NON_CONFORME');
       render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne correspond pas au reçu synchronisé.', true); input.value = ''; return;
     }
     // Une ancienne erreur de comparaison ne doit pas bloquer le nouveau
     // contrôle comme s’il s’agissait d’un doublon réellement validé.
     const previousLocal = (cacheData.verifications || []).find(v =>
       String(v.NUMERO_RECU || '') === String(number) &&
-      !['FALSIFIE', 'QR_NON_CONFORME', 'FORMAT_INVALIDE', 'INCONNU', 'MISE_A_JOUR_REQUISE'].includes(String(v.RESULTAT || '').toUpperCase())
+      String(v.RESULTAT || '').toUpperCase() !== 'MISE_A_JOUR_REQUISE'
     );
     if (previousLocal) {
+      await rememberVerification(null, number, 'DOUBLON');
       render({result: 'DOUBLON', details: {premierLieu: previousLocal.LIEU, premiereDate: previousLocal.DATE, premierAgent: previousLocal.ID_AGENT}}, number, value);
       setStatus('Ce reçu a déjà été scanné sur ce site. Photo obligatoire pour audit.', true); input.value = ''; return;
     }
@@ -193,6 +195,7 @@
     // les reçus nécessaires. Aucun appel serveur ne doit être fait au scan.
     if (local) {
       if (isQr && qrMatch === null) {
+        await rememberVerification(null, number, 'QR_NON_CONFORME');
         render({result: 'QR_NON_CONFORME', details: {receipt: local}}, number, value); setStatus('Le QR ne peut pas être comparé au reçu synchronisé.', true); input.value = ''; return;
       }
       const payment = (cacheData.paiements || []).find(p => String(p.NUMERO_RECU || '') === String(local.NUMERO_RECU || ''));
@@ -202,6 +205,7 @@
       render({result: valid ? 'VALIDE' : 'NON_CONFIRME', details: {receipt: local}}, number, value);
       setStatus(valid ? 'Reçu conforme dans la copie locale synchronisée.' : 'Paiement non confirmé dans la copie locale.', !valid); input.value = ''; return;
     }
+    await rememberVerification(null, number, 'INCONNU');
     render({result: 'INCONNU', details: {}}, number, value);
     setStatus('Ce reçu n’est pas présent dans la base synchronisée. Synchronisez avant de contrôler.', true);
     input.value = '';
