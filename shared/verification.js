@@ -65,9 +65,13 @@
   };
   function cachedReceipt(raw, data) { const text = String(raw || '').trim(); let number = text; try { const parsed = window.AccadCore.parsePayload(text); number = parsed.fields?.R || text; } catch (_) {} return (data.recus || []).find(r => String(r.NUMERO_RECU || '').trim() === String(number).trim()); }
   function qrMatchesCachedReceipt(scanned, receipt, data) {
-    const storedText = receiptPayload(receipt, data);
-    // Sans QR enregistré dans le cache, on ne conclut pas à une falsification :
-    // le serveur reste l'autorité dès que la connexion est disponible.
+    // QR_PAYLOAD est la seule preuve exacte du contenu émis. Quand il est
+    // absent, receiptPayload() reconstruit un QR pour l'affichage, mais cette
+    // reconstruction ne peut pas garantir l'heure T ni les champs A/E/P du QR
+    // imprimé. Les comparer provoquerait de faux QR_NON_CONFORME.
+    const authoritativeText = String(receipt?.QR_PAYLOAD || '').trim();
+    const authoritative = parsedQr(authoritativeText).ok;
+    const storedText = authoritative ? authoritativeText : receiptPayload(receipt, data);
     if (!storedText) return null;
     const scannedQr = parsedQr(scanned), storedQr = parsedQr(storedText);
     if (!scannedQr.ok || !storedQr.ok) return null;
@@ -80,7 +84,13 @@
       if (key === 'M') return Number.isFinite(Number(text)) ? Number(text).toFixed(2) : text;
       return text;
     };
-    if (!['R', 'D', 'M', 'T'].every(key => norm(key, a[key]) === norm(key, b[key]))) return false;
+    // R, D et M identifient le reçu. T n'est opposable que si le cache
+    // contient le QR original ; une date reconstruite depuis DATE_RECU/DATE
+    // peut différer de quelques secondes ou de format sans que le reçu soit
+    // falsifié.
+    if (!['R', 'D', 'M'].every(key => norm(key, a[key]) === norm(key, b[key]))) return false;
+    if (authoritative && norm('T', a.T) !== norm('T', b.T)) return false;
+    if (!authoritative) return true;
     // Les champs étendus sont comparés seulement lorsqu’ils existent dans les
     // deux versions du QR. Cela évite de rejeter un ancien QR valide parce que
     // le cache conserve encore le format court.
@@ -185,7 +195,7 @@
     const previousLocal = (cacheData.verifications || []).find(v =>
       String(v.NUMERO_RECU || '') === String(number) &&
       String(v.LIEU || v.SITE || '').trim().toUpperCase() === String(place || '').trim().toUpperCase() &&
-      String(v.RESULTAT || '').toUpperCase() !== 'MISE_A_JOUR_REQUISE'
+      !['MISE_A_JOUR_REQUISE', 'QR_NON_CONFORME', 'FORMAT_INVALIDE', 'INCONNU'].includes(String(v.RESULTAT || '').toUpperCase())
     );
     if (previousLocal) {
       await rememberVerification(null, number, 'DOUBLON', value);

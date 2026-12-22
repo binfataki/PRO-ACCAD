@@ -23,8 +23,12 @@
   }
 
   const adminOnly = body.dataset.app === 'dashboard';
+  const preAuthVerification = body.dataset.app === 'verification';
   const scope = body.dataset.service || body.dataset.location || '';
-  main.hidden = true;
+  // Une PWA de vérification doit pouvoir scanner et synchroniser son cache
+  // avant toute connexion. La connexion reste disponible pour envoyer ensuite
+  // les contrôles locaux vers la base centrale.
+  main.hidden = !preAuthVerification;
 
   const gate = document.createElement('section');
   gate.className = 'panel auth-gate';
@@ -33,8 +37,23 @@
     '<form id="auth-form" autocomplete="off"><label class="field">ID agent<input name="agentId" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>' +
     '<label class="field">Code agent<input name="agentCode" type="password" inputmode="numeric" autocomplete="off" required></label>' +
     '<button>Se connecter</button><div data-auth-status></div></form></div>';
+  gate.hidden = preAuthVerification;
   main.parentNode.insertBefore(gate, main);
   const authStatus = gate.querySelector('[data-auth-status]');
+
+  let loginToggle = null;
+  if (preAuthVerification) {
+    loginToggle = document.createElement('button');
+    loginToggle.type = 'button';
+    loginToggle.className = 'secondary auth-toggle';
+    loginToggle.textContent = 'Se connecter';
+    loginToggle.addEventListener('click', () => {
+      gate.hidden = !gate.hidden;
+      loginToggle.textContent = gate.hidden ? 'Se connecter' : 'Fermer la connexion';
+      if (!gate.hidden) gate.querySelector('[name="agentId"]')?.focus();
+    });
+    (document.querySelector('.top') || main).appendChild(loginToggle);
+  }
 
   function showError(message) { authStatus.className = 'notice error'; authStatus.textContent = message; }
 
@@ -73,6 +92,7 @@
       host.appendChild(bar);
     }
     gate.remove();
+    loginToggle?.remove();
     main.hidden = false;
     resolveReady(session);
     return true;
@@ -133,4 +153,5 @@
 
   const saved = api.session.get();
   if (saved) enter(saved);
+  else if (preAuthVerification) resolveReady(null);
 })();
