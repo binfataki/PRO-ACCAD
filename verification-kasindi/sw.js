@@ -1,2 +1,2 @@
 /* Généré par tools/build-pages.js */
-importScripts('../shared/sw-core.js?v=33');
+importScripts('../shared/sw-core.js?v=36');

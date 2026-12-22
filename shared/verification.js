@@ -259,7 +259,13 @@
         } catch (_) { /* Le contrôle reste conservé localement et sera renvoyé à la prochaine synchronisation. */ }
       }
       await persistLocalCache();
-      const data = await api.request('sync', {PREAUTH_SYNC: !api.session.get()});
+      let data;
+      try {
+        data = await api.request('sync', {PREAUTH_SYNC: !api.session.get()});
+      } catch (firstError) {
+        if (api.session.get()) throw firstError;
+        data = await api.request('sync', {PREAUTH_SYNC: true, delta: false, syncSeq: ''});
+      }
       data.verifications = [...(data.verifications || []), ...(cacheData.verifications || []).filter(v => v.SYNCED_AT)];
       await saveCache(data);
       if (!silent) setStatus(`Base synchronisée : ${(data.recus || []).length} reçus, ${(data.paiements || []).length} paiements, ${(data.verifications || []).length} vérifications et ${(data.declarations || []).length} déclarations conservés hors connexion.`);

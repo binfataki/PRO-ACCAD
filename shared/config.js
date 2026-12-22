@@ -5,7 +5,7 @@
  */
 window.ACCAD_TRACE_PRO = Object.freeze({
   product: 'ACCAD TRACE PRO',
-  apiUrl: window.location.pathname.startsWith('/pwa/')
+  apiUrl: /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
     ? '/api/pwa-sync'
     : 'https://script.google.com/macros/s/AKfycbx8ybAUrhIQpX79dpcrLiA_S-vuexxKyvKAy9AXl5RqW0A297qbkup3MMhWbMJ6Ed_V/exec',
   bureau: '617B · KASINDI',

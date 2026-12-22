@@ -141,6 +141,11 @@
     let body = Object.assign({ action }, payload || {});
     body = await prepareSyncRequest(body);
     const current = session.get();
+    if (action === 'sync' && !current) {
+      body.PREAUTH_SYNC = true;
+      delete body.delta;
+      delete body.syncSeq;
+    }
     if (action !== 'auth.login' && current) body.SESSION_TOKEN = current.token;
     const announce = action === 'sync';
     if (announce) window.dispatchEvent(new CustomEvent('accad:sync-start'));
