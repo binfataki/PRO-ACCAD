@@ -27,7 +27,15 @@
       t.onabort = () => reject(t.error);
     }));
   }
-  const key = service => `${service}|${String(window.ACCAD_SESSION?.agent?.ID_AGENT || '').toUpperCase()}`;
+  // Les caches de vérification et du dashboard sont partagés par site,
+  // avant comme après connexion. Sinon un pré-cache `KASINDI|` devenait
+  // illisible après connexion sous la clé `KASINDI|AGTxxx`.
+  const key = service => {
+    const scope = String(service || '').toUpperCase();
+    return ['KASINDI', 'CINQ', 'GLOBAL'].includes(scope)
+      ? `${scope}|`
+      : `${scope}|${String(window.ACCAD_SESSION?.agent?.ID_AGENT || '').toUpperCase()}`;
+  };
   const agentKey = (scope, id) => `agent|${String(scope || '').toUpperCase()}|${String(id || '').toUpperCase()}`;
   const snapshot = response => ({
     declarations: response.declarations || [], tarifs: response.tarifs || [], paiements: response.paiements || [],

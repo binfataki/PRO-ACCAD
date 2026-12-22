@@ -16,11 +16,42 @@
     return num(found && found.MONTANT);
   };
   function state() { return window.ACCAD_DASHBOARD_STATE || {}; }
+  function globalReportFilters() {
+    return {
+      search: ($('#global-search')?.value || '').trim().toUpperCase(),
+      status: $('#global-status')?.value || 'TOUS',
+      site: $('#global-site')?.value || 'TOUS',
+      agency: $('#global-agency')?.value || 'TOUS',
+      category: $('#global-category')?.value || 'TOUS',
+      period: $('#global-period')?.value || 'TOUS',
+      from: $('#global-date-from')?.value || '',
+      to: $('#global-date-to')?.value || ''
+    };
+  }
+  function globalDateAllowed(value, filters) {
+    if (filters.period === 'TOUS') return true;
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return false;
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    let from = start, to = new Date(start);
+    if (filters.period === '7J') from = new Date(start.getTime() - 6 * 86400000);
+    else if (filters.period === '30J') from = new Date(start.getTime() - 29 * 86400000);
+    else if (filters.period === 'MOIS') from = new Date(start.getFullYear(), start.getMonth(), 1);
+    else if (filters.period === 'PERSONNALISE') {
+      from = filters.from ? new Date(filters.from + 'T00:00:00') : new Date(0);
+      to = filters.to ? new Date(filters.to + 'T23:59:59') : new Date(8640000000000000);
+    }
+    return date >= from && date <= to;
+  }
   function rowsForReport() {
-    const s = state(), payments = s.payments || [], from = $('#report-from')?.value || '', to = $('#report-to')?.value || '', kind = $('#report-kind')?.value || 'agences', selectedAgent = kind === 'agents' ? ($('#report-agent')?.value || 'TOUS') : 'TOUS', selectedAgency = kind === 'agences' ? ($('#report-agency')?.value || 'TOUS') : 'TOUS', selectedSite = kind === 'entrepots' ? ($('#report-site')?.value || 'TOUS') : 'TOUS', selectedStatus = {payees:'PAYE',partielles:'PARTIEL',impayees:'IMPAYE'}[kind];
+    const s = state(), payments = s.payments || [], filters = globalReportFilters(), from = $('#report-from')?.value || '', to = $('#report-to')?.value || '', kind = $('#report-kind')?.value || 'agences', selectedAgent = kind === 'agents' ? ($('#report-agent')?.value || 'TOUS') : 'TOUS', selectedAgency = kind === 'agences' ? ($('#report-agency')?.value || 'TOUS') : 'TOUS', selectedSite = kind === 'entrepots' ? ($('#report-site')?.value || 'TOUS') : 'TOUS', selectedStatus = {payees:'PAYE',partielles:'PARTIEL',impayees:'IMPAYE'}[kind];
     const paid = new Map(); payments.filter(p => String(p.STATUT || '').toUpperCase() === 'CONFIRME').forEach(p => { const id = String(p['ID DECLARATION'] || ''); paid.set(id, (paid.get(id) || 0) + num(p.MONTANT)); });
     const agentDeclarations = selectedAgent === 'TOUS' ? null : new Set(payments.filter(p => String(p.ID_AGENT || '') === selectedAgent).map(p => String(p['ID DECLARATION'] || '')));
-    return (s.rows || []).map(r => { const id = String(r['ID DECLARATION'] || ''), expected = tariff(r, s), received = paid.get(id) || 0; return { ...r, id, expected, received, remaining: Math.max(expected - received, 0), state: status(expected, received) }; }).filter(r => { const d = dateValue(r.DATE_E || r.DATE); return (!from || d >= from) && (!to || d <= to) && (!agentDeclarations || agentDeclarations.has(r.id)) && (!selectedStatus || r.state === selectedStatus) && (selectedAgency === 'TOUS' || String(r.AGENCE || '') === selectedAgency) && (selectedSite === 'TOUS' || site(r) === selectedSite); });
+    return (s.rows || []).map(r => { const id = String(r['ID DECLARATION'] || ''), expected = tariff(r, s), received = paid.get(id) || 0; return { ...r, id, expected, received, remaining: Math.max(expected - received, 0), state: status(expected, received) }; }).filter(r => {
+      const d = dateValue(r.DATE_E || r.DATE), haystack = [r.id, r.NUMERO_E, r.AGENCE, r.CATEGORIE, r.DESIGNATION, site(r)].map(v => String(v || '').toUpperCase());
+      const reportDate = (!from || d >= from) && (!to || d <= to), globalSite = filters.site === 'TOUS' || site(r) === filters.site, globalAgency = filters.agency === 'TOUS' || String(r.AGENCE || '') === filters.agency, globalCategory = filters.category === 'TOUS' || String(r.CATEGORIE || '') === filters.category, globalStatus = filters.status === 'TOUS' || r.state === filters.status, globalSearch = !filters.search || haystack.some(v => v.includes(filters.search));
+      return reportDate && globalDateAllowed(r.DATE_E || r.DATE, filters) && (!agentDeclarations || agentDeclarations.has(r.id)) && (!selectedStatus || r.state === selectedStatus) && (!selectedAgency || selectedAgency === 'TOUS' || String(r.AGENCE || '') === selectedAgency) && (!selectedSite || selectedSite === 'TOUS' || site(r) === selectedSite) && globalSite && globalAgency && globalCategory && globalStatus && globalSearch;
+    });
   }
   function detailTable(rows) { return `<table class="monitor-table"><thead><tr><th>E du DD-MM-AA</th><th>ID déclaration</th><th>Catégorie</th><th>Description</th><th>Agence</th><th>Entrepôt</th><th>Statut</th><th>Attendu</th><th>Perçu</th><th>Reste</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${esc(r.NUMERO_E || '—')}</b> du ${esc(shortDate(r.DATE_E || r.DATE))}</td><td>${esc(r.id)}</td><td>${esc(r.CATEGORIE || '—')}</td><td>${esc(r.DESIGNATION || '—')}</td><td>${esc(r.AGENCE || '—')}</td><td>${esc(site(r))}</td><td class="${r.state === 'PAYE' ? 'money-ok' : r.state === 'IMPAYE' ? 'money-warn' : ''}">${esc(r.state)}</td><td>${money(r.expected)}</td><td class="money-ok">${money(r.received)}</td><td class="money-warn">${money(r.remaining)}</td></tr>`).join('') || '<tr><td colspan="10">Aucune déclaration pour cette période.</td></tr>'}</tbody></table>`; }
   function renderReports() {
@@ -52,7 +83,7 @@
     const agentField = document.createElement('label'); agentField.className = 'field'; agentField.innerHTML = 'Agent<select id="report-agent"><option value="TOUS">Tous les agents</option></select>'; reports.querySelector('.dashboard-actions').insertBefore(agentField, reports.querySelector('#report-kind').closest('label'));
     const agencyField = document.createElement('label'); agencyField.className = 'field'; agencyField.innerHTML = 'Agence<select id="report-agency"><option value="TOUS">Toutes les agences</option></select>'; reports.querySelector('.dashboard-actions').insertBefore(agencyField, reports.querySelector('#report-kind').closest('label'));
     const siteField = document.createElement('label'); siteField.className = 'field'; siteField.innerHTML = 'Entrepôt<select id="report-site"><option value="TOUS">Tous les entrepôts</option></select>'; reports.querySelector('.dashboard-actions').insertBefore(siteField, reports.querySelector('#report-kind').closest('label')); fillReportFilters();
-    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => activate(b.dataset.tab))); $('#report-refresh').onclick = renderReports; $('#report-pdf').onclick = downloadReportPdf; ['report-from','report-to','report-agent','report-agency','report-site'].forEach(id => $('#' + id).addEventListener('change', renderReports)); $('#report-kind').addEventListener('change', () => { toggleReportSelector(); renderReports(); }); $('#fund-output-form').onsubmit = saveOutput; toggleReportSelector();
+    document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => activate(b.dataset.tab))); $('#report-refresh').onclick = renderReports; $('#report-pdf').onclick = downloadReportPdf; ['report-from','report-to','report-agent','report-agency','report-site'].forEach(id => $('#' + id).addEventListener('change', renderReports)); ['global-search','global-status','global-site','global-agency','global-category','global-period','global-date-from','global-date-to'].forEach(id => { const el = $('#' + id); if (el) el.addEventListener(id === 'global-search' ? 'input' : 'change', () => { if (document.querySelector('#tab-rapports.active')) renderReports(); }); }); $('#report-kind').addEventListener('change', () => { toggleReportSelector(); renderReports(); }); $('#fund-output-form').onsubmit = saveOutput; toggleReportSelector();
   }
   function downloadReportPdf() { const kind = $('#report-kind')?.value || 'agences', query = new URLSearchParams({kind, from: $('#report-from')?.value || '', to: $('#report-to')?.value || '', agent: kind === 'agents' ? ($('#report-agent')?.value || 'TOUS') : 'TOUS', agency: kind === 'agences' ? ($('#report-agency')?.value || 'TOUS') : 'TOUS', site: kind === 'entrepots' ? ($('#report-site')?.value || 'TOUS') : 'TOUS'}); window.open('/api/reports/pdf?' + query.toString(), '_blank', 'noopener'); }
   async function loadOutputs() { const s=state(), select=$('#fund-agent'); if (!select) return; select.innerHTML='<option value="">Sélectionner l’agent dépôt</option>'+(s.agents||[]).map(a=>`<option value="${esc(a.ID_AGENT)}">${esc(a.ID_AGENT)} — ${esc(a.NOM || '')}</option>`).join(''); const r=await fetch('/api/fund-outputs'); const d=await r.json(); $('#fund-output-list').innerHTML=(d.outputs||[]).length?`<table class="monitor-table"><thead><tr><th>Date</th><th>Agent</th><th>Montant</th><th>Destination</th><th>Motif</th></tr></thead><tbody>${d.outputs.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.agent_id)}</td><td>${money(x.amount)}</td><td>${esc(x.destination || '—')}</td><td>${esc(x.motif)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Aucune sortie de fonds enregistrée.</p>'; }
