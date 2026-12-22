@@ -233,7 +233,32 @@
   backButton.addEventListener('click', stopCamera);
   manualToggle?.addEventListener('click', () => { form.hidden = !form.hidden; manualToggle.textContent = form.hidden ? 'Saisir le numéro du reçu' : 'Masquer la saisie'; if (!form.hidden) input.focus(); });
   async function refreshCache(silent) {
-    try { const data = await api.request('sync', {}); await saveCache(data); if (!silent) setStatus(`Base synchronisée : ${(data.recus || []).length} reçus, ${(data.paiements || []).length} paiements et ${(data.declarations || []).length} déclarations conservés hors connexion.`); return data; }
+    try {
+      const pending = (cacheData.verifications || []).filter(v => String(v.ID_VERIFICATION || '').startsWith('LOCAL-') && !v.SYNCED_AT);
+      for (const verification of pending) {
+        try {
+          let uploaded;
+          try {
+            uploaded = await api.request('verification.sync', {verification});
+          } catch (_) {
+            // Compatibilité avec les versions déjà déployées de l'API centrale.
+            // Cette requête n'est exécutée qu'ici, pendant Synchroniser, jamais pendant le scan.
+            uploaded = await api.request('verification.create', {verification: {
+              receipt: verification.NUMERO_RECU,
+              location: verification.LIEU
+            }});
+          }
+          const saved = uploaded.verification || verification;
+          cacheData.verifications = (cacheData.verifications || []).map(v => String(v.ID_VERIFICATION) === String(verification.ID_VERIFICATION) ? {...v, ...saved, SYNCED_AT: new Date().toISOString()} : v);
+        } catch (_) { /* Le contrôle reste conservé localement et sera renvoyé à la prochaine synchronisation. */ }
+      }
+      await persistLocalCache();
+      const data = await api.request('sync', {});
+      data.verifications = [...(data.verifications || []), ...(cacheData.verifications || []).filter(v => v.SYNCED_AT)];
+      await saveCache(data);
+      if (!silent) setStatus(`Base synchronisée : ${(data.recus || []).length} reçus, ${(data.paiements || []).length} paiements, ${(data.verifications || []).length} vérifications et ${(data.declarations || []).length} déclarations conservés hors connexion.`);
+      return data;
+    }
     catch (error) { if (!silent) setStatus(error.message, true); return null; }
   }
   syncButton?.addEventListener('click', async () => { syncButton.disabled = true; syncButton.textContent = 'Synchronisation…'; try { await refreshCache(false); } finally { syncButton.disabled = false; syncButton.textContent = 'Synchroniser la base'; } });
